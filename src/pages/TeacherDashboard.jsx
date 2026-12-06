@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import { useAuth } from '../context/AuthContext'
 import { useExamMonitor } from '../hooks/useExamMonitor'
 import SubmissionDetail, { calcScore } from '../components/SubmissionDetail'
+import PasteText from '../components/PasteText'
 import styles from './TeacherDashboard.module.css'
 
 const TABS = [
@@ -540,17 +541,18 @@ function LivePanel({ exam, mon, setParam }) {
           <h2 className={styles.h2}>Activity Log</h2>
           <div className={styles.logBox}>
             {mon.log.length === 0 && <p className={styles.empty}>No activity yet</p>}
-            {mon.log.map((l, i) => (
-              <div key={i} className={`${styles.logRow} ${styles[`log_${l.type}`] || ''}`}>
+            {mon.log.map(l => (
+              <div key={l.id} className={`${styles.logRow} ${styles[`log_${l.type}`] || ''}`}>
                 <span className={styles.logTime}>{l.time}</span>
-                <span>
+                <div className={styles.logMessage}>
                   {l.type === 'warn' && '⚠️ '}
                   {l.type === 'note' && '📋 '}
                   {l.type === 'ok' && '✅ '}
                   {l.type === 'keystroke' && '⌨️ '}
                   {l.type === 'env' && '🖥 '}
                   {l.msg}
-                </span>
+                  <PasteText text={l.pasteText} />
+                </div>
               </div>
             ))}
           </div>

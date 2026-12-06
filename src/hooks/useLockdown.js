@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { io } from 'socket.io-client'
+import { limitPasteText } from '../../shared/pasteText.js'
 
 // Settings shape:
 //   navigation:  'off' | 'track' | 'block'
@@ -124,8 +125,8 @@ export function useLockdown({ sessionId, studentName, enabled = true, settings =
 
   useEffect(() => () => { if (awayTimerRef.current) clearTimeout(awayTimerRef.current) }, [])
 
-  const recordNote = useCallback((action) => {
-    if (socketRef.current) socketRef.current.emit('note', { action })
+  const recordNote = useCallback((action, details) => {
+    if (socketRef.current) socketRef.current.emit('note', { action, ...details })
   }, [])
 
   const flushKeystrokes = useCallback(() => {
@@ -291,13 +292,25 @@ export function useLockdown({ sessionId, studentName, enabled = true, settings =
       recordNote('copied text')  // always track regardless of block/track
     }
     function onPaste(e) {
-      if (s.copy_paste === 'block') { e.preventDefault(); warn('Pasting is not allowed during this exam') }
-      recordNote('pasted text')  // always track regardless of block/track
+      if (s.copy_paste === 'block') {
+        e.preventDefault()
+        warn('Pasting is not allowed during this exam')
+      }
+      const questionId = e.target.dataset?.answerQuestionId
+      if (questionId === undefined || pausedRef.current) {
+        recordNote('pasted text')
+        return
+      }
+      recordNote('pasted text', {
+        question_id: questionId,
+        paste_text: limitPasteText(e.clipboardData?.getData('text/plain')),
+        blocked: e.defaultPrevented,
+      })
     }
     document.addEventListener('copy',  onCopy)
     document.addEventListener('paste', onPaste)
     return () => { document.removeEventListener('copy', onCopy); document.removeEventListener('paste', onPaste) }
-  }, [enabled, s.copy_paste])
+  }, [enabled, s.copy_paste, recordNote, warn])
 
   // ── Keystroke logging ─────────────────────────────────────────────────────
   useEffect(() => {

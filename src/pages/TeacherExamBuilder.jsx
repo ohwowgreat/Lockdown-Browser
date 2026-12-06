@@ -91,8 +91,8 @@ const NAV_OPTIONS = [
 
 const CP_OPTIONS = [
   { value: 'off',   label: 'Off',    desc: 'Allow freely' },
-  { value: 'track', label: 'Track',  desc: 'Log as note' },
-  { value: 'block', label: 'Block',  desc: 'Prevent entirely' },
+  { value: 'track', label: 'Track',  desc: 'Allow and log copy and paste' },
+  { value: 'block', label: 'Block',  desc: 'Prevent and log copy and paste attempts' },
 ]
 
 export default function TeacherExamBuilder() {
@@ -226,7 +226,7 @@ export default function TeacherExamBuilder() {
               <div className={styles.restrictionText}>
                 <span className={styles.restrictionLabel}>Copy &amp; Paste</span>
                 <span className={styles.restrictionDesc}>
-                  Whether students can copy or paste text during the exam
+                  Track and Block let you review text students try to paste into answers.
                 </span>
               </div>
               <div className={styles.segmented}>

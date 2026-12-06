@@ -1,7 +1,7 @@
 // Socket.IO access checks: who may join the live monitor feed, what students
 // can and cannot receive, and who may pause a student.
 import { io } from 'socket.io-client'
-import { startServer, checker, api, registerTeacher, createOpenExam, loginAdmin, sleep } from './lib.mjs'
+import { startServer, checker, api, registerTeacher, createOpenExam, loginAdmin, sleep, SHORT, MC } from './lib.mjs'
 
 const MONITOR_EVENTS = ['student_joined', 'student_violation', 'student_note', 'student_brief_exit', 'student_env', 'student_keystrokes', 'submission', 'student_left']
 
@@ -25,7 +25,10 @@ const connected = s => new Promise(r => (s.connected ? r() : s.once('connect', r
 try {
   const T1 = await registerTeacher(a, 's1@x.com')
   const T2 = await registerTeacher(a, 's2@x.com')
-  const { session_id: SID } = await createOpenExam(a, T1, { title: 'Sock' })
+  const { session_id: SID } = await createOpenExam(a, T1, {
+    title: 'Sock',
+    questions: [MC('q1', '2+2?', ['3', '4'], 1), SHORT('q2', 'Why?')],
+  })
 
   const owner = sock('owner')
   const noTok = sock('no token')
@@ -54,6 +57,8 @@ try {
   bob.emit('violation', { session_id: SID, student_name: 'Ada', count: 1, reason: 'Exited fullscreen' })
   bob.emit('env', { detail: 'More than one display connected' })
   bob.emit('note', { action: 'copied text' })
+  bob.emit('note', { action: 'pasted text', question_id: 'q2', paste_text: 'x'.repeat(5000) })
+  bob.emit('note', { action: 'pasted text', question_id: 'q1', paste_text: 'Outside a written answer' })
   bob.emit('brief_exit', { reason: 'Exited fullscreen' })
   bob.emit('keystrokes', { keys: [{ key: 'h' }, { key: 'i' }] })
   // Sockets with no student identity: nothing should come of these.
@@ -81,7 +86,9 @@ try {
   t.check('violation is attributed to Bob, not the spoofed name', owner.got('student_violation')[0]?.payload?.student_name === 'Bob')
   t.check('violation carries its reason', owner.got('student_violation')[0]?.payload?.reason === 'Exited fullscreen')
   t.check('owner sees the environment flag', owner.got('student_env')[0]?.payload?.detail === 'More than one display connected')
-  t.check('owner sees the note', owner.got('student_note').length === 1)
+  const notes = owner.got('student_note').map(r => r.payload)
+  t.check('legacy copy notes carry no clipboard text', notes.length === 3 && notes[0]?.action === 'copied text' && notes[0]?.paste_text === null)
+  t.check('only the written answer keeps bounded clipboard text', notes[1]?.paste_text === 'x'.repeat(4095) + '…' && notes[2]?.paste_text === null)
   t.check('owner sees the brief exit', owner.got('student_brief_exit')[0]?.payload?.reason === 'Exited fullscreen')
   t.check('owner sees keystrokes', owner.got('student_keystrokes').length === 1)
   t.check('owner sees the submission with answers', owner.got('submission')[0]?.payload?.answers?.q1 === 1)
@@ -103,15 +110,21 @@ try {
 
   const { body: events } = await a.get(`/api/sessions/${SID}/events`, T1)
   t.check('exactly one paused event was logged', events.filter(e => e.type === 'paused').length === 1)
+  const pastes = events.filter(e => e.paste_text !== null)
+  t.check('the written-answer paste is stored with the live timestamp', pastes.length === 1 && pastes[0].at === notes[1]?.at && pastes[0].paste_text === notes[1]?.paste_text)
+  t.check('other teachers cannot read the stored paste', (await a.get(`/api/sessions/${SID}/events`, T2)).status === 404)
 
   t.section('Brief exits in the export')
   t.check('brief exit logged under its own type', events.some(e => e.type === 'brief_exit' && e.student_name === 'Bob'))
   const { text: csv } = await a.get(`/api/sessions/${SID}/export.csv`, T1)
-  const header = csv.split('\n')[0].split(',')
-  const bobRow = csv.split('\n').find(l => l.startsWith('"Bob"'))?.split(',') || []
+  const lines = csv.split('\n')
+  const csvCells = line => line?.match(/"(?:[^"]|"")*"/g) || []
+  const header = csvCells(lines[0])
+  const bobRow = csvCells(lines.find(l => l.startsWith('"Bob"')))
   t.check('CSV has a Brief Exits column', header.includes('"Brief Exits"'))
   t.check('CSV counts Bob\'s brief exit', bobRow[header.indexOf('"Brief Exits"')] === '"1"', bobRow[header.indexOf('"Brief Exits"')])
   t.check('CSV counts Bob\'s environment flag', bobRow[header.indexOf('"Environment Flags"')] === '"1"', bobRow[header.indexOf('"Environment Flags"')])
+  t.check('the CSV counts clipboard events without exporting the captured text', bobRow[header.indexOf('"Copy/Paste Events"')] === '"3"' && !csv.includes(notes[1]?.paste_text))
   t.check('violation detail includes the reason', events.some(e => e.type === 'violation' && e.detail.includes('Exited fullscreen')))
   t.check('env event logged under its own type', events.some(e => e.type === 'env' && e.student_name === 'Bob'))
 

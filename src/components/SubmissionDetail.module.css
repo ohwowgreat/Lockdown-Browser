@@ -62,7 +62,7 @@
 }
 .eventRow:last-child { border-bottom: none; }
 .eventTime { color: var(--muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.eventMsg  { color: var(--text); }
+.eventMsg  { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 
 .event_violation   { background: var(--warning-light); }
 .event_note        { background: var(--accent-light); }

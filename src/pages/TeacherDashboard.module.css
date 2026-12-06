@@ -463,6 +463,7 @@
 }
 .logRow:last-child { border-bottom: none; }
 .logTime { color: var(--muted); flex-shrink: 0; }
+.logMessage { min-width: 0; overflow-wrap: anywhere; }
 
 .log_warn      { background: var(--warning-light); }
 .log_note      { background: var(--accent-light); }

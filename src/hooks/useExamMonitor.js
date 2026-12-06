@@ -47,6 +47,7 @@ export function useExamMonitor({ exam, sessionParam }) {
   const [exporting, setExporting] = useState(false)
   const [denied, setDenied] = useState(false)
   const socketRef = useRef(null)
+  const nextLogId = useRef(0)
   const sidRef = useRef(sid)
   useEffect(() => { sidRef.current = sid }, [sid])
 
@@ -58,11 +59,12 @@ export function useExamMonitor({ exam, sessionParam }) {
   }, [examId])
   useEffect(() => { loadSessions() }, [loadSessions, exam?.active_session_id])
 
-  const addLog = useCallback((msg, type = 'info') => {
-    setLog(l => [{ msg, type, time: new Date().toLocaleTimeString() }, ...l].slice(0, 50))
+  const addLog = useCallback((msg, type = 'info', at = Date.now(), pasteText = null) => {
+    const entry = { id: nextLogId.current++, msg, type, time: new Date(at).toLocaleTimeString(), pasteText }
+    setLog(l => [entry, ...l].slice(0, 50))
   }, [])
-  const appendEvent = useCallback((student_name, type, detail = null, at = Date.now()) => {
-    setEvents(ev => [...ev, { session_id: sidRef.current, student_name, type, detail, at }])
+  const appendEvent = useCallback((student_name, type, detail = null, at = Date.now(), paste_text = null) => {
+    setEvents(ev => [...ev, { session_id: sidRef.current, student_name, type, detail, paste_text, at }])
   }, [])
 
   // Load the sitting's data and join its live feed. Re-runs whenever the
@@ -80,7 +82,7 @@ export function useExamMonitor({ exam, sessionParam }) {
         setEvents(evts)
         setLog(evts.slice(-50).reverse().map(e => {
           const [msg, type] = logLine(e)
-          return { msg, type, time: new Date(e.at).toLocaleTimeString() }
+          return { id: e.id, msg, type, time: new Date(e.at).toLocaleTimeString(), pasteText: e.paste_text }
         }))
         const map = {}
         for (const e of evts) {
@@ -143,10 +145,10 @@ export function useExamMonitor({ exam, sessionParam }) {
       addLog(`${student_name}: violation #${count} (${why})`, 'warn')
       appendEvent(student_name, 'violation', `#${count} – ${why}`, at)
     })
-    socket.on('student_note', ({ student_name, action, at }) => {
+    socket.on('student_note', ({ student_name, action, paste_text, at }) => {
       setStudents(s => s.map(x => x.name === student_name ? { ...x, notes: (x.notes || 0) + 1 } : x))
-      addLog(`${student_name} ${action}`, 'note')
-      appendEvent(student_name, 'note', action, at)
+      addLog(`${student_name} ${action}`, 'note', at, paste_text)
+      appendEvent(student_name, 'note', action, at, paste_text)
     })
     socket.on('student_brief_exit', ({ student_name, reason, at }) => {
       setStudents(s => s.map(x => x.name === student_name ? { ...x, briefExits: (x.briefExits || 0) + 1 } : x))

@@ -350,6 +350,9 @@ export default function StudentExam() {
       </header>
 
       <main className={styles.main}>
+        {!preview && exam.settings?.copy_paste !== 'off' && exam.questions.some(q => q.type === 'short_answer' || q.type === 'essay') && (
+          <p className={styles.pasteNotice}>Your teacher can review text you try to paste into an answer.</p>
+        )}
         {exam.questions.map((q, idx) => (
           <div key={q.id} className={`card ${styles.qCard}`}>
             <p className={styles.qNum}>Question {idx + 1}</p>
@@ -379,6 +382,7 @@ export default function StudentExam() {
 
             {q.type === 'short_answer' && (
               <input
+                data-answer-question-id={q.id}
                 value={answers[q.id] || ''}
                 onChange={e => setAnswer(q.id, e.target.value)}
                 placeholder="Your answer..."
@@ -389,6 +393,7 @@ export default function StudentExam() {
 
             {q.type === 'essay' && (
               <textarea
+                data-answer-question-id={q.id}
                 rows={6}
                 value={answers[q.id] || ''}
                 onChange={e => setAnswer(q.id, e.target.value)}
