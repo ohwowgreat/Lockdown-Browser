@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs'
 import multer from 'multer'
 import fs from 'fs'
 import { signToken, configureAuth, teacherFromToken, requireAuth, requireAdmin } from './auth.js'
+import { limitPasteText } from '../shared/pasteText.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -104,6 +105,7 @@ db.exec(`
     student_name TEXT NOT NULL,
     type TEXT NOT NULL,
     detail TEXT,
+    paste_text TEXT,
     at INTEGER NOT NULL
   );
 `)
@@ -117,6 +119,7 @@ try { db.exec(`ALTER TABLE teachers ADD COLUMN is_admin INTEGER DEFAULT 0`) } ca
 try { db.exec(`ALTER TABLE teachers ADD COLUMN is_suspended INTEGER DEFAULT 0`) } catch (_) {}
 try { db.exec(`ALTER TABLE submissions ADD COLUMN ip TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE exams ADD COLUMN is_archived INTEGER DEFAULT 0`) } catch (_) {}
+try { db.exec(`ALTER TABLE events ADD COLUMN paste_text TEXT`) } catch (_) {}
 // One submission per student per session. Best effort: on a legacy database
 // that already holds duplicates the index cannot be built, and the submission
 // handler below still refuses new duplicates.
@@ -156,10 +159,12 @@ seedAdmin()
 const DEFAULT_SETTINGS = JSON.stringify({ navigation: 'track', copy_paste: 'track', log_keystrokes: false })
 
 const insertEvent = db.prepare(
-  'INSERT INTO events (id, session_id, student_name, type, detail, at) VALUES (?, ?, ?, ?, ?, ?)'
+  'INSERT INTO events (id, session_id, student_name, type, detail, paste_text, at) VALUES (?, ?, ?, ?, ?, ?, ?)'
 )
-function logEvent(session_id, student_name, type, detail = null) {
-  insertEvent.run(uuid(), session_id, student_name, type, detail, Date.now())
+function logEvent(session_id, student_name, type, detail = null, pasteText = null) {
+  const at = Date.now()
+  insertEvent.run(uuid(), session_id, student_name, type, detail, pasteText, at)
+  return at
 }
 
 // Server-side observation about a student that the monitor should show.
@@ -555,6 +560,12 @@ app.get('/api/admin/teachers/:id/exams', requireAdmin, (req, res) => {
 
 // ── Socket.IO ─────────────────────────────────────────────────────────────────
 
+const selectNoteExam = db.prepare(`
+  SELECT exams.settings, exams.questions
+  FROM sessions JOIN exams ON exams.id = sessions.exam_id
+  WHERE sessions.id = ?
+`)
+
 io.on('connection', (socket) => {
   // Teacher monitor joining a session's live feed. Needs the teacher's JWT and
   // ownership of the session's exam; otherwise the socket joins nothing.
@@ -605,10 +616,26 @@ io.on('connection', (socket) => {
     io.to(teacherRoom(s.session_id)).emit('student_env', { student_name: s.student_name, detail, at: Date.now() })
   })
 
-  socket.on('note', ({ action } = {}) => {
+  socket.on('note', ({ action, question_id, paste_text, blocked } = {}) => {
     const s = student(); if (!s) return
-    logEvent(s.session_id, s.student_name, 'note', String(action || ''))
-    io.to(teacherRoom(s.session_id)).emit('student_note', { student_name: s.student_name, action, at: Date.now() })
+    if (action !== 'copied text' && action !== 'pasted text') return
+
+    const exam = selectNoteExam.get(s.session_id)
+    if (!exam || JSON.parse(exam.settings || DEFAULT_SETTINGS)?.copy_paste === 'off') return
+
+    let detail = action
+    let pasteText = null
+    if (action === 'pasted text' && typeof question_id === 'string') {
+      const index = JSON.parse(exam.questions).findIndex(q =>
+        String(q.id) === question_id && (q.type === 'short_answer' || q.type === 'essay')
+      )
+      if (index !== -1) {
+        detail = `attempted to paste into Question ${index + 1}${blocked === true ? ' (blocked)' : ''}`
+        pasteText = limitPasteText(paste_text)
+      }
+    }
+    const at = logEvent(s.session_id, s.student_name, 'note', detail, pasteText)
+    io.to(teacherRoom(s.session_id)).emit('student_note', { student_name: s.student_name, action: detail, paste_text: pasteText, at })
   })
 
   // Left and came back inside the grace window. Not a violation by itself;

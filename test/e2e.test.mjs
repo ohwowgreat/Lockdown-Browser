@@ -240,6 +240,59 @@ try {
   await dash.getByRole('button', { name: 'Unarchive' }).click()
   t.check('unarchive restores the exam', await visible(dash.getByText('Exam restored')) && await hidden(dash.getByText('Archived', { exact: true })))
   t.check('no failed API calls during quick actions', apiFailures.length === 0, apiFailures.join(', '))
+
+  t.section('Clipboard text in the teacher activity log')
+  await studentCtx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: B })
+  const clipboardText = 'A pasted answer <b>with literal markup</b>'
+  const disclosure = student.getByText('Your teacher can review text you try to paste into an answer.')
+
+  async function startPasteExam(mode, question) {
+    const exam = await createOpenExam(a, token, {
+      title: `Paste ${mode}`,
+      questions: [question],
+      settings: { copy_paste: mode },
+    })
+    await dash.goto(`${B}/teacher/exam/${exam.id}?tab=live`)
+    await student.goto(`${B}/student?code=${exam.code}`)
+    await student.getByPlaceholder('First and Last Name').fill('Clipboard Student')
+    await student.getByRole('button', { name: /Join Exam/ }).click()
+    await dash.getByText(/Clipboard Student joined/).waitFor({ timeout: 10000 })
+    await student.bringToFront()
+    await student.evaluate(text => navigator.clipboard.writeText(text), clipboardText)
+    return exam
+  }
+
+  const tracked = await startPasteExam('track', SHORT('short', 'Write a short answer'))
+  t.check('student sees the clipboard disclosure in Track mode', await visible(disclosure))
+  const shortAnswer = student.getByPlaceholder('Your answer...')
+  await shortAnswer.press('Control+v')
+  t.check('Track mode allows the paste into the answer', await shortAnswer.inputValue() === clipboardText)
+  const livePaste = dash.locator('[class*="logRow"]').filter({ hasText: 'Clipboard Student attempted to paste into Question 1' })
+  await livePaste.getByText('View clipboard text').click()
+  t.check('the live log displays the original plain text', await visible(livePaste.getByText(clipboardText, { exact: true })))
+  await dash.reload()
+  await livePaste.getByText('View clipboard text').click()
+  t.check('the saved paste is visible after a dashboard reload', await visible(livePaste.getByText(clipboardText, { exact: true })))
+  await a.post('/api/submissions', { session_id: tracked.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
+  await tabBtn(/^Submissions/).click()
+  await dash.getByRole('button', { name: 'Open', exact: true }).click()
+  await dash.getByText('View clipboard text').click()
+  t.check('submission activity keeps the text as it was pasted', await visible(dash.getByText(clipboardText, { exact: true })))
+
+  await startPasteExam('block', { id: 'essay', type: 'essay', text: 'Write an essay' })
+  const essayAnswer = student.getByPlaceholder('Write your answer here...')
+  await essayAnswer.press('Control+v')
+  t.check('Block mode leaves the answer empty and warns the student', await essayAnswer.inputValue() === '' && await visible(student.getByText('Pasting is not allowed during this exam')))
+  const blockedPaste = dash.locator('[class*="logRow"]').filter({ hasText: 'Question 1 (blocked)' })
+  await blockedPaste.getByText('View clipboard text').click()
+  t.check('a blocked paste is identified and reviewable', await visible(blockedPaste.getByText(clipboardText, { exact: true })))
+
+  const off = await startPasteExam('off', SHORT('short', 'Write a short answer'))
+  await shortAnswer.press('Control+v')
+  t.check('Off mode allows the paste and hides the disclosure', await shortAnswer.inputValue() === clipboardText && await hidden(disclosure))
+  await a.post('/api/submissions', { session_id: off.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
+  const { body: offEvents } = await a.get(`/api/sessions/${off.session_id}/events`, token)
+  t.check('Off mode records no paste event', offEvents.every(event => event.type !== 'note' && event.paste_text === null))
 } finally {
   await browser.close()
   await srv.stop()

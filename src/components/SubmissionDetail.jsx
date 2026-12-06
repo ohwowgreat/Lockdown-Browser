@@ -1,4 +1,5 @@
 import React from 'react'
+import PasteText from './PasteText'
 import styles from './SubmissionDetail.module.css'
 
 export function calcScore(questions, answers) {
@@ -64,9 +65,12 @@ export default function SubmissionDetail({ sub, exam, events }) {
           <h3 className={styles.section} style={{ marginTop: '1.25rem' }}>Activity Log</h3>
           <div className={styles.eventList}>
             {studentEvents.map((e, i) => (
-              <div key={i} className={`${styles.eventRow} ${styles[`event_${e.type}`] || ''}`}>
+              <div key={e.id ?? i} className={`${styles.eventRow} ${styles[`event_${e.type}`] || ''}`}>
                 <span className={styles.eventTime}>{new Date(e.at).toLocaleTimeString()}</span>
-                <span className={styles.eventMsg}>{EVENT_ICON[e.type] || ''}{e.detail || e.type}</span>
+                <div className={styles.eventMsg}>
+                  {EVENT_ICON[e.type] || ''}{e.detail || e.type}
+                  <PasteText text={e.paste_text} />
+                </div>
               </div>
             ))}
           </div>
