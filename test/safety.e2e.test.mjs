@@ -156,7 +156,7 @@ try {
     await row('Kim').getByRole('button', { name: 'Allow new device' }).click()
     t.check('the release shows', await visible(row('Kim').getByText('May rejoin from any device')))
     await join(fresh, exam.code, 'Kim')
-    t.check('the answers are on the new device', await fresh.getByPlaceholder('Your answer...').inputValue().then(v => v === 'typed on the old one'))
+    t.check('the answers are on the new device', await fresh.waitForFunction(() => document.querySelector('[data-answer-question-id]')?.value === 'typed on the old one', null, { timeout: 5000 }).then(() => true, () => false))
     t.check('the row is back to in progress', await visible(row('Kim').getByText('In Progress')))
 
     // The old device comes back to life with the exam still open.
