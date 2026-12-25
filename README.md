@@ -75,6 +75,8 @@ native client would be worth building.
 npm test
 ```
 
+GitHub runs the same command after every push (`.github/workflows/test.yml`).
+
 Each test file starts its own server on a free port against a throwaway
 database, so the suite never touches real data.
 

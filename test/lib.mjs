@@ -177,11 +177,13 @@ export function sql(srv, statement, ...args) {
 }
 
 // Loads Playwright from the project (if installed as a dev dependency) or from
-// PLAYWRIGHT_PATH. Returns null when neither works so callers can skip.
+// PLAYWRIGHT_PATH. Returns null when neither works so callers can skip, except
+// on CI, where skipping would pass for a green run.
 export function loadPlaywright() {
   const req = createRequire(import.meta.url)
   for (const candidate of ['playwright', process.env.PLAYWRIGHT_PATH].filter(Boolean)) {
     try { return req(candidate) } catch {}
   }
+  if (process.env.CI) throw new Error('Playwright is missing, so the browser tests cannot run')
   return null
 }
