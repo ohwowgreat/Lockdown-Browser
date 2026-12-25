@@ -1,7 +1,7 @@
 // Socket.IO access checks: who may join the live monitor feed, what students
 // can and cannot receive, and who may pause a student.
 import { io } from 'socket.io-client'
-import { startServer, checker, api, registerTeacher, createOpenExam, loginAdmin, sleep, SHORT, MC } from './lib.mjs'
+import { startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, loginAdmin, sleep, SHORT, MC } from './lib.mjs'
 
 const MONITOR_EVENTS = ['student_joined', 'student_violation', 'student_note', 'student_brief_exit', 'student_env', 'student_keystrokes', 'submission', 'student_left']
 
@@ -44,10 +44,15 @@ try {
 
   // Students identify themselves in the handshake, not in events. They connect
   // after the owner is in the teacher room so the owner sees the joins.
-  const asStudent = (session_id, student_name) => ({ auth: { role: 'student', session_id, student_name } })
-  const ada = sock('student Ada', asStudent(SID, 'Ada'))
-  const bob = sock('student Bob', asStudent(SID, 'Bob'))
-  const ghost = sock('student in unknown session', asStudent('no-such-session', 'Ghost'))
+  const asStudent = (session_id, student_name, student_key) => ({ auth: { role: 'student', session_id, student_name, student_key } })
+  const adaKey = await joinAs(a, SID, 'Ada')
+  const bobKey = await joinAs(a, SID, 'Bob')
+  const ada = sock('student Ada', asStudent(SID, 'Ada', adaKey))
+  const bob = sock('student Bob', asStudent(SID, 'Bob', bobKey))
+  const ghost = sock('student in unknown session', asStudent('no-such-session', 'Ghost', adaKey))
+  const imposter = sock('Bob without his key', asStudent(SID, 'Bob', adaKey))
+  await connected(imposter)
+  imposter.emit('violation', { count: 9 })
   const legacy = sock('legacy student_join emitter')
   await Promise.all([ada, bob, ghost, legacy].map(connected))
   legacy.emit('student_join', { session_id: SID, student_name: 'Legacy' })
@@ -65,7 +70,7 @@ try {
   ghost.emit('violation', { count: 9 })
   noTok.emit('violation', { session_id: SID, student_name: 'Ada', count: 9 })
   legacy.emit('violation', { session_id: SID, student_name: 'Legacy', count: 9 })
-  await a.post('/api/submissions', { session_id: SID, student_name: 'Bob', answers: { q1: 1 }, violations: 1 })
+  await submit(a, { session_id: SID, student_name: 'Bob', student_key: bobKey, answers: { q1: 1 }, violations: 1 })
   await sleep(300)
 
   // Unauthorized pause attempts, then the owner's real one.
@@ -132,6 +137,22 @@ try {
   t.check('unknown-session student was never logged as joined', !events.some(e => e.student_name === 'Ghost'))
   t.check('legacy student_join emitter was ignored', !events.some(e => e.student_name === 'Legacy'))
   t.check('no violation logged under a spoofed or foreign name', events.filter(e => e.type === 'violation').length === 1 && events.find(e => e.type === 'violation').student_name === 'Bob')
+
+  t.section('Malformed messages cannot stop the server')
+  const bad = [null, 0, 'text', [], { session_id: {}, token: {} }, { reason: { toString: 1 }, detail: { toString: 1 }, keys: [null] }]
+  const badHandshake = sock('bad handshake', { auth: { role: 'student', session_id: { toString: 1 }, student_name: 'X' } })
+  const vandal = sock('vandal')
+  const badStudent = sock('misbehaving student', asStudent(SID, 'Ada', adaKey))
+  await Promise.all([badHandshake, vandal, badStudent].map(connected))
+  for (const s of [vandal, badStudent]) {
+    for (const ev of ['join_session', 'violation', 'env', 'note', 'brief_exit', 'set_pause', 'keystrokes']) {
+      s.emit(ev)
+      for (const payload of bad) s.emit(ev, payload)
+    }
+  }
+  await sleep(500)
+  t.check('server still answers', await a.get(`/api/sessions/${SID}`, T1).then(r => r.status === 200, () => false), srv.log().slice(-400))
+  t.check('the other sockets stayed connected', owner.connected && vandal.connected)
 
   t.section('Suspended teacher cannot join the live feed')
   const ADMIN_TOKEN = await loginAdmin(a)

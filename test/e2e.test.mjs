@@ -4,19 +4,14 @@
 // across a reload, sittings, and the quick actions.
 // Skips cleanly when Playwright is not available.
 import fs from 'node:fs'
-import path from 'node:path'
-import { spawnSync } from 'node:child_process'
-import { ROOT, startServer, checker, api, registerTeacher, createOpenExam, loadPlaywright, MC, SHORT } from './lib.mjs'
+import { startServer, checker, api, registerTeacher, createOpenExam, submit, loadPlaywright, ensureBuild, MC, SHORT } from './lib.mjs'
 
 const pw = loadPlaywright()
 if (!pw) {
   console.log('SKIP  browser tests: Playwright not found. Run `npm i -D playwright && npx playwright install chromium`, or set PLAYWRIGHT_PATH to an existing install.')
   process.exit(0)
 }
-if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: ROOT, stdio: 'inherit' })
-  if (r.status !== 0) process.exit(r.status)
-}
+ensureBuild()
 
 const srv = await startServer()
 const a = api(srv.base)
@@ -35,7 +30,7 @@ try {
     title: 'Browser Exam',
     questions: [MC('q1', '2+2?', ['3', '4'], 1), { ...SHORT('q2', 'Summarize the reading'), pdf: { url: uploaded.url, name: uploaded.name } }],
   })
-  await a.post('/api/submissions', { session_id: SID, student_name: 'Grace', answers: { q1: 1, q2: 'It was short.' }, violations: 0 })
+  await submit(a, { session_id: SID, student_name: 'Grace', answers: { q1: 1, q2: 'It was short.' }, violations: 0 })
 
   // Teacher and student get separate browser contexts, like two machines. The
   // student context pretends to have a second display, and lets the test fake
@@ -246,6 +241,7 @@ try {
   const clipboardText = 'A pasted answer <b>with literal markup</b>'
   const disclosure = student.getByText('Your teacher can review text you try to paste into an answer.')
 
+  const studentKey = () => student.evaluate(() => sessionStorage.getItem('studentKey'))
   async function startPasteExam(mode, question) {
     const exam = await createOpenExam(a, token, {
       title: `Paste ${mode}`,
@@ -273,7 +269,7 @@ try {
   await dash.reload()
   await livePaste.getByText('View clipboard text').click()
   t.check('the saved paste is visible after a dashboard reload', await visible(livePaste.getByText(clipboardText, { exact: true })))
-  await a.post('/api/submissions', { session_id: tracked.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
+  await submit(a, { student_key: await studentKey(), session_id: tracked.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
   await tabBtn(/^Submissions/).click()
   await dash.getByRole('button', { name: 'Open', exact: true }).click()
   await dash.getByText('View clipboard text').click()
@@ -290,7 +286,7 @@ try {
   const off = await startPasteExam('off', SHORT('short', 'Write a short answer'))
   await shortAnswer.press('Control+v')
   t.check('Off mode allows the paste and hides the disclosure', await shortAnswer.inputValue() === clipboardText && await hidden(disclosure))
-  await a.post('/api/submissions', { session_id: off.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
+  await submit(a, { student_key: await studentKey(), session_id: off.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
   const { body: offEvents } = await a.get(`/api/sessions/${off.session_id}/events`, token)
   t.check('Off mode records no paste event', offEvents.every(event => event.type !== 'note' && event.paste_text === null))
 } finally {

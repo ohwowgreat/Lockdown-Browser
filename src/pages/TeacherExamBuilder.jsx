@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { v4 as uuid } from 'uuid'
 import { useAuth } from '../context/AuthContext'
+import { withoutOption, hasCorrectAnswer } from '../examOptions'
 import styles from './TeacherExamBuilder.module.css'
 
 const QUESTION_TYPES = [
@@ -106,6 +107,8 @@ export default function TeacherExamBuilder() {
   const [questions, setQuestions] = useState([emptyQuestion()])
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [saving, setSaving] = useState(false)
+  const [loaded, setLoaded] = useState(!isEdit)   // saving before the exam loads would overwrite it
+  const [error, setError] = useState('')
 
   function setSetting(key, value) {
     setSettings(s => ({ ...s, [key]: value }))
@@ -114,13 +117,19 @@ export default function TeacherExamBuilder() {
   useEffect(() => {
     if (!isEdit) return
     fetch(`/api/exams/${id}`, { headers: authHeaders() })
-      .then(r => r.json())
+      .then(async r => {
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data.error || `error ${r.status}`)
+        return data
+      })
       .then(data => {
         setTitle(data.title)
         setTimeLimit(data.time_limit)
         setQuestions(data.questions)
         if (data.settings) setSettings(data.settings)
+        setLoaded(true)
       })
+      .catch(err => setError(`This exam could not be loaded (${err.message}). Reload the page to try again.`))
   }, [id])
 
   function updateQuestion(qid, patch) {
@@ -141,11 +150,7 @@ export default function TeacherExamBuilder() {
   }
 
   function removeOption(qid, idx) {
-    setQuestions(qs => qs.map(q => {
-      if (q.id !== qid) return q
-      const options = q.options.filter((_, i) => i !== idx)
-      return { ...q, options, correct: Math.min(q.correct, options.length - 1) }
-    }))
+    setQuestions(qs => qs.map(q => (q.id === qid ? withoutOption(q, idx) : q)))
   }
 
   function moveQuestion(idx, dir) {
@@ -162,14 +167,27 @@ export default function TeacherExamBuilder() {
   async function save() {
     if (!title.trim()) { alert('Please add a title'); return }
     if (questions.some(q => !q.text.trim())) { alert('All questions need text'); return }
+    const unmarked = questions.findIndex(q => q.type === 'multiple_choice' && !hasCorrectAnswer(q))
+    if (unmarked !== -1) { alert(`Choose the correct answer for question ${unmarked + 1}`); return }
     setSaving(true)
+    setError('')
     const body = { title, questions, time_limit: Number(timeLimit), settings }
-    await fetch(isEdit ? `/api/exams/${id}` : '/api/exams', {
-      method: isEdit ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify(body),
-    })
-    setSaving(false)
+    try {
+      const res = await fetch(isEdit ? `/api/exams/${id}` : '/api/exams', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || `error ${res.status}`)
+      }
+    } catch (err) {
+      // Stay here: leaving would throw the teacher's edits away.
+      setError(`Not saved (${err.message}). Your changes are still on this page. Please try again.`)
+      setSaving(false)
+      return
+    }
     nav('/teacher')
   }
 
@@ -178,9 +196,10 @@ export default function TeacherExamBuilder() {
       <header className={styles.header}>
         <button className="btn-ghost" onClick={() => nav('/teacher')}>← Back</button>
         <h1>{isEdit ? 'Edit Exam' : 'New Exam'}</h1>
-        <button className="btn-primary" onClick={save} disabled={saving}>
+        <button className="btn-primary" onClick={save} disabled={saving || !loaded}>
           {saving ? 'Saving...' : 'Save Exam'}
         </button>
+        {error && <p className={styles.errorBar} role="alert">{error}</p>}
       </header>
 
       <main className={styles.main}>

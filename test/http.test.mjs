@@ -1,5 +1,6 @@
 // HTTP-level checks: student payload shape, session ownership, CSV export.
-import { startServer, checker, api, registerTeacher, createOpenExam, loginAdmin, MC, SHORT } from './lib.mjs'
+import { spawnSync } from 'node:child_process'
+import { ROOT, startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, loginAdmin, MC, SHORT } from './lib.mjs'
 
 const srv = await startServer({ admin: true })
 const a = api(srv.base)
@@ -36,7 +37,8 @@ try {
   t.check('other teacher cannot read the exam', (await a.get(`/api/exams/${id}`, T2)).status === 404)
 
   t.section('Submission and CSV export')
-  const sub = await a.post('/api/submissions', { session_id: SID, student_name: 'Ada', answers: { q1: 1, q2: 'blue' }, violations: 0 })
+  const adaKey = await joinAs(a, SID, 'Ada')
+  const sub = await submit(a, { session_id: SID, student_name: 'Ada', student_key: adaKey, answers: { q1: 1, q2: 'blue' }, violations: 0 })
   t.check('submission accepted', sub.status === 200 && Boolean(sub.body?.id), JSON.stringify(sub.body))
   const csv = await a.get(`/api/sessions/${SID}/export.csv`, T1)
   t.check('CSV grades multiple choice server-side', csv.text.includes('4 [CORRECT]'))
@@ -45,7 +47,7 @@ try {
   t.check('CSV includes the short answer', csv.text.includes('"blue"'))
 
   t.section('Submissions are idempotent per student')
-  const again = await a.post('/api/submissions', { session_id: SID, student_name: 'Ada', answers: { q1: 0 }, violations: 3 })
+  const again = await submit(a, { session_id: SID, student_name: 'Ada', student_key: adaKey, answers: { q1: 0 }, violations: 3 })
   t.check('repeat returns the original id', again.status === 200 && again.body?.id === sub.body.id, JSON.stringify(again.body))
   t.check('repeat is marked duplicate', again.body?.duplicate === true)
   const { body: subs } = await a.get(`/api/sessions/${SID}/submissions`, T1)
@@ -54,6 +56,31 @@ try {
   const { body: events } = await a.get(`/api/sessions/${SID}/events`, T1)
   t.check('duplicate attempt is logged for the teacher', events.some(e => e.type === 'duplicate_submission' && e.student_name === 'Ada'))
   t.check('missing fields rejected', (await a.post('/api/submissions', { answers: {} })).status === 400)
+
+  t.section('A name belongs to the student who joined with it')
+  const students = `/api/sessions/${SID}/students`
+  const KEY = 'k'.repeat(20), OTHER = 'o'.repeat(20)
+  t.check('spaces in the name are tidied', (await a.post(students, { student_name: '  Sam   Lee ', student_key: KEY })).body?.student_name === 'Sam Lee')
+  t.check('same key may rejoin', (await a.post(students, { student_name: 'Sam Lee', student_key: KEY })).status === 200)
+  t.check('another key is refused', (await a.post(students, { student_name: 'Sam Lee', student_key: OTHER })).status === 409)
+  t.check('joining needs a name and a key', (await a.post(students, { student_name: ' ', student_key: KEY })).status === 400 && (await a.post(students, { student_name: 'X' })).status === 400)
+  const steal = { session_id: SID, student_name: 'Sam Lee', answers: { q2: 'stolen' }, violations: 0 }
+  t.check('submitting with another key is refused', (await a.post('/api/submissions', { ...steal, student_key: OTHER })).status === 403)
+  t.check('submitting with no key is refused', (await a.post('/api/submissions', steal)).status === 403)
+  t.check('submitting without joining is refused', (await a.post('/api/submissions', { ...steal, student_name: 'Nobody', student_key: KEY })).status === 403)
+  t.check('the real student can still submit', (await a.post('/api/submissions', { ...steal, answers: { q2: 'mine' }, student_key: KEY })).status === 200)
+  t.check('their answers are the ones stored', (await a.get(`/api/sessions/${SID}/submissions`, T1)).body.find(s => s.student_name === 'Sam Lee')?.answers.q2 === 'mine')
+  t.check('joining again after submitting is refused', (await a.post(students, { student_name: 'Sam Lee', student_key: KEY })).status === 409)
+  t.check('a closed exam cannot be joined', (await a.post(`/api/sessions/${(await a.get(`/api/exams/${closed.id}`, T1)).body.active_session_id}/students`, { student_name: 'Sam', student_key: KEY })).status === 400)
+  t.check('saving an exam that is gone fails', (await a.put('/api/exams/nope', { title: 'x', questions: [] }, T1)).status === 404)
+
+  t.section('Starting without a private JWT_SECRET')
+  for (const secret of [undefined, '', 'examlock-dev-secret-change-in-prod']) {
+    const env = { ...process.env, PORT: '0', DB_PATH: ':memory:', UPLOADS_PATH: `${srv.dir}/uploads`, JWT_SECRET: secret }
+    if (secret === undefined) delete env.JWT_SECRET
+    const r = spawnSync(process.execPath, ['server/index.js'], { cwd: ROOT, env, timeout: 5000, encoding: 'utf8' })
+    t.check(`server refuses to start (${secret === undefined ? 'unset' : secret ? 'the public dev value' : 'empty'})`, r.status === 1 && r.stderr.includes('JWT_SECRET'), `${r.status} ${r.stderr}`)
+  }
 
   t.section('Question attachments')
   const upload = async (bytes, type, name, tok = T1) => {
@@ -84,7 +111,7 @@ try {
   const reuse = await a.patch(`/api/exams/${rot.id}/active`, { is_active: true }, T1)
   t.check('reopening an unused sitting reuses it', reuse.body?.session_id === A)
   t.check('reuse clears ended_at', (await a.get(`/api/sessions/${A}`, T1)).body?.ended_at === null)
-  await a.post('/api/submissions', { session_id: A, student_name: 'Zed', answers: { q1: 1 }, violations: 0 })
+  await submit(a, { session_id: A, student_name: 'Zed', answers: { q1: 1 }, violations: 0 })
   await a.patch(`/api/exams/${rot.id}/active`, { is_active: false }, T1)
   const rotated = await a.patch(`/api/exams/${rot.id}/active`, { is_active: true }, T1)
   const Bs = rotated.body?.session_id
@@ -101,7 +128,7 @@ try {
   const { body: listed } = await a.get('/api/exams', T1)
   const smoke = listed.find(e => e.id === id)
   t.check('list carries a summary per exam', Boolean(smoke?.summary) && typeof smoke.summary.joined === 'number')
-  t.check('summary counts the submission', smoke?.summary.submitted === 1 && smoke.summary.sittings === 1, JSON.stringify(smoke?.summary))
+  t.check('summary counts the submissions', smoke?.summary.submitted === 2 && smoke.summary.sittings === 1, JSON.stringify(smoke?.summary))
   t.check('list carries is_archived', smoke?.is_archived === 0)
 
   const dup = await a.post(`/api/exams/${id}/duplicate`, undefined, T1)

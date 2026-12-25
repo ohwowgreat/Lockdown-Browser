@@ -10,6 +10,7 @@ import multer from 'multer'
 import fs from 'fs'
 import { signToken, configureAuth, teacherFromToken, requireAuth, requireAdmin } from './auth.js'
 import { limitPasteText } from '../shared/pasteText.js'
+import { normalizeStudentName } from '../shared/studentName.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -107,6 +108,13 @@ db.exec(`
     detail TEXT,
     paste_text TEXT,
     at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS session_students (
+    session_id TEXT NOT NULL,
+    student_name TEXT NOT NULL,
+    student_key TEXT NOT NULL,
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, student_name)
   );
 `)
 
@@ -282,8 +290,9 @@ app.get('/api/exams/:id', requireAuth, (req, res) => {
 
 app.put('/api/exams/:id', requireAuth, (req, res) => {
   const { title, questions, time_limit, settings } = req.body
-  db.prepare('UPDATE exams SET title = ?, questions = ?, time_limit = ?, settings = ? WHERE id = ? AND teacher_id = ?')
+  const { changes } = db.prepare('UPDATE exams SET title = ?, questions = ?, time_limit = ?, settings = ? WHERE id = ? AND teacher_id = ?')
     .run(title, JSON.stringify(questions), time_limit || 0, JSON.stringify(settings || JSON.parse(DEFAULT_SETTINGS)), req.params.id, req.teacher.id)
+  if (!changes) return res.status(404).json({ error: 'This exam no longer exists' })
   res.json({ ok: true })
 })
 
@@ -295,7 +304,8 @@ app.delete('/api/exams/:id', requireAuth, (req, res) => {
 // True once anyone has joined or submitted in this sitting.
 const sessionHasActivity = db.prepare(`
   SELECT (SELECT COUNT(*) FROM submissions WHERE session_id = ?) +
-         (SELECT COUNT(*) FROM events WHERE session_id = ?) AS n
+         (SELECT COUNT(*) FROM events WHERE session_id = ?) +
+         (SELECT COUNT(*) FROM session_students WHERE session_id = ?) AS n
 `)
 
 app.patch('/api/exams/:id/active', requireAuth, (req, res) => {
@@ -310,7 +320,7 @@ app.patch('/api/exams/:id/active', requireAuth, (req, res) => {
     // Each opening is a sitting. If the current sitting already saw activity,
     // start a fresh one so two sittings never merge into one result set. An
     // unused sitting is simply reused.
-    const used = sessionId ? sessionHasActivity.get(sessionId, sessionId).n > 0 : false
+    const used = sessionId ? sessionHasActivity.get(sessionId, sessionId, sessionId).n > 0 : false
     if (!sessionId || used) {
       sessionId = uuid()
       db.prepare('INSERT INTO sessions (id, exam_id, started_at) VALUES (?, ?, ?)').run(sessionId, exam.id, Date.now())
@@ -385,9 +395,48 @@ app.get('/api/exams/code/:code', (req, res) => {
   res.json(studentExam(exam))
 })
 
+// A name belongs to one student per sitting. The first browser to join under
+// it registers a random key, and only that key can rejoin, use the live feed
+// or submit as that name. A second student with the same name is told when
+// they join, not after their work has been thrown away.
+const selectStudentKey = db.prepare('SELECT student_key FROM session_students WHERE session_id = ? AND student_name = ?')
+const holdsName = (session_id, student_name, key) => {
+  const row = selectStudentKey.get(session_id, student_name)
+  return Boolean(row) && row.student_key === key
+}
+
+app.post('/api/sessions/:id/students', (req, res) => {
+  const session_id = req.params.id
+  const { student_key } = req.body || {}
+  const student_name = normalizeStudentName(req.body?.student_name)
+  if (!student_name) return res.status(400).json({ error: 'Please enter your name.' })
+  if (typeof student_key !== 'string' || student_key.length < 16 || student_key.length > 100) {
+    return res.status(400).json({ error: 'student_key is required' })
+  }
+  if (!db.prepare('SELECT id FROM exams WHERE active_session_id = ? AND is_active = 1').get(session_id)) {
+    return res.status(400).json({ error: 'This exam is not open. Check with your teacher.' })
+  }
+  const holder = selectStudentKey.get(session_id, student_name)
+  if (holder && holder.student_key !== student_key) {
+    return res.status(409).json({ error: `Someone named “${student_name}” is already in this exam. Add your last name or initial. If that was you on another device, tell your teacher.` })
+  }
+  if (db.prepare('SELECT id FROM submissions WHERE session_id = ? AND student_name = ?').get(session_id, student_name)) {
+    return res.status(409).json({ error: `“${student_name}” has already submitted this exam. If that was not you, tell your teacher.` })
+  }
+  if (!holder) {
+    db.prepare('INSERT INTO session_students (session_id, student_name, student_key, joined_at) VALUES (?, ?, ?, ?)')
+      .run(session_id, student_name, student_key, Date.now())
+  }
+  res.json({ student_name })
+})
+
 app.post('/api/submissions', (req, res) => {
-  const { session_id, student_name, answers, violations } = req.body
-  if (!session_id || !student_name) return res.status(400).json({ error: 'session_id and student_name are required' })
+  const { session_id, student_key, answers, violations } = req.body || {}
+  const student_name = normalizeStudentName(req.body?.student_name)
+  if (typeof session_id !== 'string' || !session_id || !student_name) return res.status(400).json({ error: 'session_id and student_name are required' })
+  if (!holdsName(session_id, student_name, student_key)) {
+    return res.status(403).json({ error: `This device did not join the exam as “${student_name}”.` })
+  }
   // First submission stands. The client retries until it gets a success, so a
   // repeat after a lost response must succeed with the original id. A second
   // attempt after a refresh is worth the teacher's attention, so it is logged.
@@ -537,6 +586,7 @@ app.delete('/api/admin/teachers/:id', requireAdmin, (req, res) => {
     for (const s of sessions) {
       db.prepare('DELETE FROM submissions WHERE session_id = ?').run(s.id)
       db.prepare('DELETE FROM events WHERE session_id = ?').run(s.id)
+      db.prepare('DELETE FROM session_students WHERE session_id = ?').run(s.id)
     }
     db.prepare('DELETE FROM sessions WHERE exam_id = ?').run(exam.id)
   }
@@ -567,9 +617,19 @@ const selectNoteExam = db.prepare(`
 `)
 
 io.on('connection', (socket) => {
+  // Anyone can connect and send anything, and an exception in a socket handler
+  // would end the process for every exam. Register handlers through this: the
+  // payload is always an object, and a bad message is dropped.
+  const guard = (label, fn) => {
+    try { fn() } catch (err) { console.error(`Ignored bad socket message (${label}): ${err.message}`) }
+  }
+  const on = (event, handler) => socket.on(event, payload => {
+    guard(event, () => handler(payload && typeof payload === 'object' ? payload : {}))
+  })
+
   // Teacher monitor joining a session's live feed. Needs the teacher's JWT and
   // ownership of the session's exam; otherwise the socket joins nothing.
-  socket.on('join_session', ({ session_id, token } = {}) => {
+  on('join_session', ({ session_id, token }) => {
     const teacher = teacherFromToken(token)
     const session = teacher && session_id ? selectOwnedSession.get(session_id, teacher.id) : null
     if (!session) {
@@ -582,13 +642,14 @@ io.on('connection', (socket) => {
   // Students identify themselves in the connection handshake, so the identity
   // is fixed before any event arrives (including events buffered while
   // offline) and nothing in an event payload can name another student.
-  // Unknown sessions are ignored.
-  const auth = socket.handshake.auth || {}
-  if (auth.role === 'student') {
+  // The name must have been joined under with the same key; anything else is
+  // ignored.
+  guard('handshake', () => {
+    const auth = socket.handshake.auth || {}
+    if (auth.role !== 'student') return
     const session_id = String(auth.session_id || '')
-    const student_name = String(auth.student_name || '').trim().slice(0, 80)
-    const known = session_id && db.prepare('SELECT id FROM sessions WHERE id = ?').get(session_id)
-    if (known && student_name) {
+    const student_name = normalizeStudentName(auth.student_name)
+    if (holdsName(session_id, student_name, auth.student_key)) {
       socket.join(studentRoom(session_id))
       socket.data.session_id = session_id
       socket.data.student_name = student_name
@@ -596,12 +657,12 @@ io.on('connection', (socket) => {
       logEvent(session_id, student_name, 'joined', ip ? `IP ${ip}` : null)
       io.to(teacherRoom(session_id)).emit('student_joined', { id: socket.id, student_name, ip, joined_at: Date.now() })
     }
-  }
+  })
   // The identity the handshake established, or null for a socket that is not
   // a joined student. Student events are dropped without it.
   const student = () => (socket.data.session_id && socket.data.student_name ? socket.data : null)
 
-  socket.on('violation', ({ count, reason } = {}) => {
+  on('violation', ({ count, reason }) => {
     const s = student(); if (!s) return
     const why = String(reason || 'switched away from exam')
     logEvent(s.session_id, s.student_name, 'violation', `#${count} – ${why}`)
@@ -610,13 +671,13 @@ io.on('connection', (socket) => {
 
   // Something about the student's setup worth a look: a small window beside
   // something else, a second display. Informational, never a violation.
-  socket.on('env', ({ detail } = {}) => {
+  on('env', ({ detail }) => {
     const s = student(); if (!s) return
     logEvent(s.session_id, s.student_name, 'env', String(detail || ''))
     io.to(teacherRoom(s.session_id)).emit('student_env', { student_name: s.student_name, detail, at: Date.now() })
   })
 
-  socket.on('note', ({ action, question_id, paste_text, blocked } = {}) => {
+  on('note', ({ action, question_id, paste_text, blocked }) => {
     const s = student(); if (!s) return
     if (action !== 'copied text' && action !== 'pasted text') return
 
@@ -640,7 +701,7 @@ io.on('connection', (socket) => {
 
   // Left and came back inside the grace window. Not a violation by itself;
   // the client escalates a burst of these into one.
-  socket.on('brief_exit', ({ reason } = {}) => {
+  on('brief_exit', ({ reason }) => {
     const s = student(); if (!s) return
     logEvent(s.session_id, s.student_name, 'brief_exit', String(reason || ''))
     io.to(teacherRoom(s.session_id)).emit('student_brief_exit', { student_name: s.student_name, reason, at: Date.now() })
@@ -650,14 +711,14 @@ io.on('connection', (socket) => {
   // only from a socket that has joined this session's teacher room. Sent to
   // both rooms: the matching student suppresses violations, and the monitor
   // reflects the paused state.
-  socket.on('set_pause', ({ session_id, student_name, paused }) => {
+  on('set_pause', ({ session_id, student_name, paused }) => {
     if (!socket.rooms.has(teacherRoom(session_id))) return
     logEvent(session_id, student_name, paused ? 'paused' : 'resumed')
     io.to(studentRoom(session_id)).to(teacherRoom(session_id))
       .emit('pause_state', { student_name, paused: !!paused, at: Date.now() })
   })
 
-  socket.on('keystrokes', ({ keys } = {}) => {
+  on('keystrokes', ({ keys }) => {
     const s = student(); if (!s) return
     if (!Array.isArray(keys) || !keys.length) return
     const detail = keys.map(k => k.key).join(', ')
@@ -665,7 +726,7 @@ io.on('connection', (socket) => {
     io.to(teacherRoom(s.session_id)).emit('student_keystrokes', { student_name: s.student_name, keys, at: Date.now() })
   })
 
-  socket.on('disconnect', () => {
+  on('disconnect', () => {
     const { session_id, student_name } = socket.data
     if (session_id && student_name) {
       logEvent(session_id, student_name, 'disconnected')

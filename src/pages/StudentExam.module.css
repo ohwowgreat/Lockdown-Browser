@@ -297,6 +297,14 @@
 
 .drawingSaved { font-size: 0.75rem; color: var(--success); font-weight: 600; }
 
+.submitError {
+  margin-top: 1.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--danger-light);
+  color: var(--danger);
+  border-radius: var(--radius);
+}
+
 .submitRow {
   display: flex;
   justify-content: center;

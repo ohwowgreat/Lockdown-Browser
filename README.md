@@ -13,20 +13,34 @@ end. One Node process serves the API, the socket, and the built frontend.
 npm install
 npm run dev        # Vite dev server on 5173 proxying to the API on 3001
 npm run build      # production bundle into dist/
-npm start          # serve dist/ and the API from one process
+JWT_SECRET=<long random string> npm start   # serve dist/ and the API from one process
 ```
 
-Environment variables, all optional:
+Environment variables. Only `JWT_SECRET` is required, and only outside
+`npm run dev`:
 
 | Variable | Purpose |
 |---|---|
 | `PORT` | API and static port, default 3001 |
 | `DB_PATH` | SQLite file, default `server/examlock.db` |
 | `UPLOADS_PATH` | Folder for uploaded question files, default `uploads/` |
-| `JWT_SECRET` | Token signing secret. Set this in production. |
+| `JWT_SECRET` | Token signing secret. `npm start` refuses to run without a private value, because the development default is public. Keep it the same across restarts; changing it logs every teacher out. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed or promote a superadmin account on startup |
 
 Node 20.19 or newer is required.
+
+To generate a secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+## Student names
+
+A name belongs to the first browser that joins a sitting with it. That browser
+can close the tab and rejoin; anyone else using the same name is asked to add
+an initial. A student who has to switch devices, or whose browser data was
+cleared, rejoins under a slightly different name, such as "Alex B 2".
 
 ## Locked-down devices
 
@@ -49,9 +63,12 @@ database, so the suite never touches real data.
   CSV export.
 - `test/socket.test.mjs` covers Socket.IO access: who may join the live feed,
   what students receive, who may pause.
-- `test/e2e.test.mjs` drives the built app in headless Chromium. It skips when
-  Playwright is not available. To enable it either install Playwright as a dev
-  dependency and its Chromium build:
+- `test/safety.e2e.test.mjs` checks in the browser that no work is silently
+  lost: duplicate names, drawings across a reload, refused submissions, and the
+  exam builder's answer key and failed saves.
+- `test/e2e.test.mjs` drives the built app in headless Chromium. Both browser
+  suites skip when Playwright is not available. To enable them either install
+  Playwright as a dev dependency and its Chromium build:
 
   ```bash
   npm i -D playwright && npx playwright install chromium

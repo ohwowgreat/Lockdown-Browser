@@ -2,6 +2,7 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
   padding: 1rem 2rem;
@@ -16,6 +17,15 @@
   flex: 1;
   font-size: 1.125rem;
   font-weight: 700;
+}
+
+.errorBar {
+  flex-basis: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--danger-light);
+  color: var(--danger);
+  font-weight: 500;
 }
 
 .main {

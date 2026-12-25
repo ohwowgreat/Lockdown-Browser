@@ -55,16 +55,34 @@ function DrawingAnswer({ value, onChange }) {
   const canvasRef = useRef(null)
   const [color, setColor] = useState('#000000')
   const [strokeWidth, setStrokeWidth] = useState(4)
+  // A drawing restored after a reload. The canvas itself starts empty, so the
+  // saved picture goes underneath and is part of every later export; without
+  // it the next stroke would replace the student's earlier work.
+  const [restored, setRestored] = useState('')
+  const lastSavedRef = useRef(null)
+  const exportSeqRef = useRef(0)   // only the newest export may be saved
 
-  async function exportPng() {
-    if (!canvasRef.current) return
-    const data = await canvasRef.current.exportImage('png')
+  useEffect(() => {
+    if (value && value !== lastSavedRef.current) setRestored(value)
+  }, [value])
+
+  function save(data) {
+    lastSavedRef.current = data
     onChange(data)
   }
 
+  async function exportPng() {
+    if (!canvasRef.current) return
+    const seq = ++exportSeqRef.current
+    const data = await canvasRef.current.exportImage('png')
+    if (seq === exportSeqRef.current) save(data)
+  }
+
   function clear() {
+    exportSeqRef.current++
     canvasRef.current?.clearCanvas()
-    onChange(null)
+    setRestored('')
+    save(null)
   }
 
   return (
@@ -87,6 +105,9 @@ function DrawingAnswer({ value, onChange }) {
         strokeWidth={strokeWidth}
         strokeColor={color}
         canvasColor="#ffffff"
+        backgroundImage={restored}
+        exportWithBackgroundImage
+        preserveBackgroundImageAspectRatio="xMinYMin meet"
         style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}
         onStroke={exportPng}
       />
@@ -118,12 +139,14 @@ export default function StudentExam() {
   const { authHeaders } = useAuth()
   const [exam, setExam] = useState(null)
   const [studentName, setStudentName] = useState('')
+  const [studentKey, setStudentKey] = useState(null)
   const [sessionId, setSessionId] = useState(null)
   const [answers, setAnswers] = useState({})
   const [deadline, setDeadline] = useState(null)   // epoch ms when time is up
   const [timeLeft, setTimeLeft] = useState(null)   // whole seconds, for display
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const [submitError, setSubmitError] = useState('')   // the server refused; retrying alone won't help
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine)
 
   // Where answers are mirrored locally so a dropped connection, refresh, or
@@ -160,11 +183,12 @@ export default function StudentExam() {
     if (preview) return
     const e = sessionStorage.getItem('exam')
     const n = sessionStorage.getItem('studentName')
-    const s = sessionStorage.getItem('sessionId')
-    if (!e || !n) { nav('/student'); return }
+    const k = sessionStorage.getItem('studentKey')
+    if (!e || !n || !k) { nav('/student'); return }
     const parsed = JSON.parse(e)
     setExam(parsed)
     setStudentName(n)
+    setStudentKey(k)
 
     // Use the teacher's active session — do NOT create a new one
     const activeSession = parsed.active_session_id
@@ -214,6 +238,7 @@ export default function StudentExam() {
   const { violations, warningMsg, requestFullscreen, isFullscreen, awayBlocked, setAwayBlocked, paused } = useLockdown({
     sessionId,
     studentName,
+    studentKey,
     enabled: Boolean(exam && !submitted && !preview),
     settings: exam?.settings,
   })
@@ -221,9 +246,10 @@ export default function StudentExam() {
   const submitExam = useCallback(async () => {
     if (submitting || submitted || !sessionId) return
     setSubmitting(true)
+    setSubmitError('')
     // Keep retrying through dropped/flaky connections — answers stay saved
     // locally, so the student never loses work waiting for the network.
-    const payload = JSON.stringify({ session_id: sessionId, student_name: studentName, answers, violations })
+    const payload = JSON.stringify({ session_id: sessionId, student_name: studentName, student_key: studentKey, answers, violations })
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await fetch('/api/submissions', {
@@ -231,8 +257,16 @@ export default function StudentExam() {
           headers: { 'Content-Type': 'application/json' },
           body: payload,
         })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        break
+        if (res.ok) break
+        // A refusal will be refused again, so tell the student instead of
+        // retrying forever. Answers stay saved on this device.
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+          const data = await res.json().catch(() => ({}))
+          setSubmitError(data.error || `The server refused the submission (error ${res.status}).`)
+          setSubmitting(false)
+          return
+        }
+        throw new Error(`HTTP ${res.status}`)
       } catch (_) {
         // Wait before retrying (capped), then try again. Loop never gives up.
         await new Promise(r => setTimeout(r, Math.min(2000 * (attempt + 1), 10000)))
@@ -247,12 +281,12 @@ export default function StudentExam() {
     if (document.exitFullscreen) document.exitFullscreen()
     sessionStorage.clear()
     nav('/student/done')
-  }, [submitting, submitted, sessionId, studentName, answers, violations, answersKey, startKey, nav])
+  }, [submitting, submitted, sessionId, studentName, studentKey, answers, violations, answersKey, startKey, nav])
 
   // Time is up: submit whatever is there.
   useEffect(() => {
-    if (timeLeft === 0 && !submitted && !preview) submitExam()
-  }, [timeLeft, submitted, preview, submitExam])
+    if (timeLeft === 0 && !submitted && !submitError && !preview) submitExam()
+  }, [timeLeft, submitted, submitError, preview, submitExam])
 
   function setAnswer(qid, value) {
     setAnswers(a => ({ ...a, [qid]: value }))
@@ -416,6 +450,11 @@ export default function StudentExam() {
           </div>
         ))}
 
+        {submitError && (
+          <p className={styles.submitError} role="alert">
+            Your exam was not submitted. {submitError} Your answers are still saved on this device. Keep this page open and tell your teacher.
+          </p>
+        )}
         <div className={styles.submitRow}>
           {preview ? (
             <button className={`btn-ghost ${styles.submitBtn}`} onClick={() => nav('/teacher')}>

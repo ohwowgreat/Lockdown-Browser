@@ -1,6 +1,21 @@
 import React, { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { v4 as uuid } from 'uuid'
+import { normalizeStudentName } from '../../shared/studentName.js'
 import styles from './StudentJoin.module.css'
+
+// This browser's proof that it is the one that joined under a name. Kept in
+// localStorage so the same student can rejoin after closing the tab.
+function studentKeyFor(sessionId, name) {
+  const slot = `ld_key:${sessionId}:${name}`
+  try {
+    const saved = localStorage.getItem(slot)
+    if (saved) return saved
+  } catch (_) {}
+  const key = uuid()
+  try { localStorage.setItem(slot, key) } catch (_) {}
+  return key
+}
 
 export default function StudentJoin() {
   const nav = useNavigate()
@@ -12,7 +27,8 @@ export default function StudentJoin() {
   const [loading, setLoading] = useState(false)
 
   async function join() {
-    if (!code.trim() || !name.trim()) { setError('Please enter both your name and the exam code.'); return }
+    const wantedName = normalizeStudentName(name)
+    if (!code.trim() || !wantedName) { setError('Please enter both your name and the exam code.'); return }
     setLoading(true)
     setError('')
     try {
@@ -24,9 +40,22 @@ export default function StudentJoin() {
         return
       }
       const exam = await res.json()
+      const studentKey = studentKeyFor(exam.active_session_id, wantedName)
+      const joined = await fetch(`/api/sessions/${exam.active_session_id}/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_name: wantedName, student_key: studentKey }),
+      })
+      const joinedData = await joined.json().catch(() => ({}))
+      if (!joined.ok) {
+        setError(joinedData.error || 'Could not join the exam. Please try again.')
+        setLoading(false)
+        return
+      }
       // Store in session storage so StudentExam can pick it up
       sessionStorage.setItem('exam', JSON.stringify(exam))
-      sessionStorage.setItem('studentName', name.trim())
+      sessionStorage.setItem('studentName', joinedData.student_name)
+      sessionStorage.setItem('studentKey', studentKey)
       nav('/student/exam')
     } catch {
       setError('Could not connect. Make sure you are on the same network as your teacher.')

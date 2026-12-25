@@ -1,6 +1,21 @@
 import jwt from 'jsonwebtoken'
 
-const SECRET = process.env.JWT_SECRET || 'examlock-dev-secret-change-in-prod'
+// The development secret is public (it is in the repository), so anyone could
+// sign an admin token with it. Only `npm run dev` may use it.
+const DEV_SECRET = 'examlock-dev-secret-change-in-prod'
+const isDev = process.argv.includes('--dev')
+const SECRET = process.env.JWT_SECRET || DEV_SECRET
+if (SECRET === DEV_SECRET) {
+  if (!isDev) {
+    console.error([
+      'JWT_SECRET is not set to a private value, so ExamLock will not start: anyone could forge an admin login.',
+      'Set JWT_SECRET to a long random string and keep it the same across restarts. To generate one:',
+      `  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`,
+    ].join('\n'))
+    process.exit(1)
+  }
+  console.warn('Using the public development JWT secret. Do not run real exams on this server.')
+}
 
 export function signToken(payload) {
   return jwt.sign(payload, SECRET, { expiresIn: '30d' })

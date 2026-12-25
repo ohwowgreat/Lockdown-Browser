@@ -32,7 +32,7 @@ const SMALL_WINDOW_HEIGHT_RATIO = 0.6
 const FOCUS_HEARTBEAT_MS = 5000
 const FOCUS_LOST_REASON = 'Exam window lost focus'
 
-export function useLockdown({ sessionId, studentName, enabled = true, settings = DEFAULT_SETTINGS }) {
+export function useLockdown({ sessionId, studentName, studentKey, enabled = true, settings = DEFAULT_SETTINGS }) {
   const s = { ...DEFAULT_SETTINGS, ...settings }
 
   const [violations, setViolations] = useState(0)
@@ -45,6 +45,7 @@ export function useLockdown({ sessionId, studentName, enabled = true, settings =
   const socketRef        = useRef(null)
   const sessionIdRef     = useRef(sessionId)
   const studentNameRef   = useRef(studentName)
+  const studentKeyRef    = useRef(studentKey)
   const keystrokeBuffer  = useRef([])
   const flushTimerRef    = useRef(null)
   const awayTimerRef     = useRef(null)   // pending grace timer for the current away-episode
@@ -57,6 +58,7 @@ export function useLockdown({ sessionId, studentName, enabled = true, settings =
 
   useEffect(() => { sessionIdRef.current = sessionId },   [sessionId])
   useEffect(() => { studentNameRef.current = studentName }, [studentName])
+  useEffect(() => { studentKeyRef.current = studentKey }, [studentKey])
   useEffect(() => { blockNavRef.current = s.navigation === 'block' }, [s.navigation])
 
   const warn = useCallback((msg) => {
@@ -146,7 +148,7 @@ export function useLockdown({ sessionId, studentName, enabled = true, settings =
     if (!enabled || !sessionId) return
     // Identity travels in the handshake so it is bound before any event,
     // including ones buffered while offline, and re-sent on every reconnect.
-    const socket = io({ auth: { role: 'student', session_id: sessionIdRef.current, student_name: studentNameRef.current } })
+    const socket = io({ auth: { role: 'student', session_id: sessionIdRef.current, student_name: studentNameRef.current, student_key: studentKeyRef.current } })
     socketRef.current = socket
     function onPauseState({ student_name, paused: p }) {
       if (student_name !== studentNameRef.current) return

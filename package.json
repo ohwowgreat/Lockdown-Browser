@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev:client": "vite",
-    "dev:server": "node server/index.js",
+    "dev:server": "node server/index.js --dev",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
     "build": "vite build",
     "start": "node server/index.js",
@@ -16,7 +16,8 @@
     "test": "node test/run.mjs",
     "test:http": "node test/http.test.mjs",
     "test:socket": "node test/socket.test.mjs",
-    "test:e2e": "node test/e2e.test.mjs"
+    "test:e2e": "node test/e2e.test.mjs",
+    "test:safety": "node test/safety.e2e.test.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.2",

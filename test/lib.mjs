@@ -1,13 +1,14 @@
 // Shared helpers for the ExamLock test suite. Each test file starts its own
 // server on a free port against a throwaway SQLite file, so tests never touch
 // a real database and can run in any order.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -143,6 +144,25 @@ export async function createOpenExam(a, token, opts = {}) {
   await a.patch(`/api/exams/${created.id}/active`, { is_active: true }, token)
   const { body: exam } = await a.get(`/api/exams/${created.id}`, token)
   return { id: created.id, code: created.code, session_id: exam.active_session_id, exam }
+}
+
+// Joins as a student the way the browser does and returns the key that proves
+// it. `submit` joins first when no key is given.
+export async function joinAs(a, session_id, student_name, student_key = `test-key-${randomUUID()}`) {
+  const { status, body } = await a.post(`/api/sessions/${session_id}/students`, { student_name, student_key })
+  if (status !== 200) throw new Error(`join failed: ${status} ${JSON.stringify(body)}`)
+  return student_key
+}
+export async function submit(a, { student_key, ...sub }) {
+  const key = student_key || await joinAs(a, sub.session_id, sub.student_name)
+  return a.post('/api/submissions', { ...sub, student_key: key })
+}
+
+// Browser tests drive the built app. Builds it if there is no build yet.
+export function ensureBuild() {
+  if (fs.existsSync(path.join(ROOT, 'dist/index.html'))) return
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: ROOT, stdio: 'inherit' })
+  if (r.status !== 0) process.exit(r.status)
 }
 
 // Loads Playwright from the project (if installed as a dev dependency) or from
