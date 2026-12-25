@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import AccountLink from '../components/AccountLink'
 import Backups from '../components/Backups'
+import Invites from '../components/Invites'
 import styles from './AdminDashboard.module.css'
 
 function StatCard({ label, value }) {
@@ -20,6 +22,8 @@ export default function AdminDashboard() {
   const [teachers, setTeachers] = useState([])
   const [expandedId, setExpandedId] = useState(null)
   const [teacherExams, setTeacherExams] = useState({})
+  const [resetLink, setResetLink] = useState(null)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     load()
@@ -28,6 +32,27 @@ export default function AdminDashboard() {
   function load() {
     fetch('/api/admin/stats',    { headers: authHeaders() }).then(r => r.json()).then(setStats)
     fetch('/api/admin/teachers', { headers: authHeaders() }).then(r => r.json()).then(setTeachers)
+  }
+
+  // Returns the response, or null after showing what went wrong.
+  async function call(method, url, body) {
+    setError('')
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...authHeaders() },
+        body: body && JSON.stringify(body),
+      })
+      const data = await res.json()
+      if (res.ok) return data
+      setError(data.error)
+    } catch { setError('That did not work. Check your connection and try again.') }
+    return null
+  }
+
+  async function resetPassword(t) {
+    const link = await call('POST', `/api/admin/teachers/${t.id}/reset`)
+    if (link) setResetLink({ ...link, teacher_id: t.id })
   }
 
   async function toggleSuspend(t) {
@@ -78,6 +103,8 @@ export default function AdminDashboard() {
         )}
 
         <Backups authHeaders={authHeaders} />
+        <Invites call={call} />
+        {error && <p className={styles.error} role="alert">{error}</p>}
 
         <section style={{ marginTop: '2rem' }}>
           <h2>Registered Teachers ({teachers.length})</h2>
@@ -108,6 +135,7 @@ export default function AdminDashboard() {
                     <button className="btn-ghost" onClick={() => toggleExpand(t)}>
                       {expandedId === t.id ? 'Hide Exams ▲' : `View Exams (${t.exam_count}) ▼`}
                     </button>
+                    <button className="btn-ghost" onClick={() => resetPassword(t)}>Reset password</button>
                     <button
                       className={t.is_suspended ? 'btn-primary' : 'btn-ghost'}
                       onClick={() => toggleSuspend(t)}
@@ -119,6 +147,14 @@ export default function AdminDashboard() {
                     </button>
                   </div>
                 </div>
+
+                {resetLink?.teacher_id === t.id && (
+                  <div className={styles.resetLink}>
+                    <AccountLink key={resetLink.token} kind="reset" link={resetLink}>
+                      Send this link to {t.name} to choose a new password.
+                    </AccountLink>
+                  </div>
+                )}
 
                 {expandedId === t.id && (
                   <div className={styles.examList}>

@@ -17,6 +17,7 @@
     "test:http": "node test/http.test.mjs",
     "test:socket": "node test/socket.test.mjs",
     "test:backup": "node test/backup.test.mjs",
+    "test:accounts": "node test/accounts.test.mjs",
     "test:e2e": "node test/e2e.test.mjs",
     "test:safety": "node test/safety.e2e.test.mjs"
   },

@@ -25,7 +25,8 @@ Environment variables. Only `JWT_SECRET` is required, and only outside
 | `DB_PATH` | SQLite file, default `server/examlock.db` |
 | `UPLOADS_PATH` | Folder for uploaded question files, default `uploads/` |
 | `JWT_SECRET` | Token signing secret. `npm start` refuses to run without a private value, because the development default is public. Keep it the same across restarts; changing it logs every teacher out. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed or promote a superadmin account on startup |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Create or promote a superadmin account on startup. An existing account keeps its password |
+| `RESET_ADMIN_PASSWORD` | Set to `1` for one start to change the superadmin's password to `ADMIN_PASSWORD`, then remove it |
 
 Node 20.19 or newer is required.
 
@@ -34,6 +35,27 @@ To generate a secret:
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
+
+## Teacher accounts
+
+The superadmin manages accounts on the admin page. Links are shown once, work
+once, and are passed on by the admin; ExamLock sends no email.
+
+- **Create invitation** makes a link to register with, valid for 7 days. Nobody
+  can register without one. Only on a server with no superadmin is registration
+  open to anyone.
+- **Reset password** makes a link for that teacher to choose a new password,
+  valid for 24 hours. Using it signs the account out everywhere else.
+
+After 10 wrong passwords for an account within 15 minutes, signing in to it is
+blocked until those 15 minutes are over. A browser that has signed in to the
+account before is counted separately, so somebody guessing elsewhere cannot
+lock a teacher out of their usual computer. Whoever is signed in stays signed
+in. A password reset ends the wait for that account.
+
+If the superadmin forgets the password, set `ADMIN_PASSWORD` to a new one and
+`RESET_ADMIN_PASSWORD` to `1`, restart, sign in, and remove
+`RESET_ADMIN_PASSWORD` again.
 
 ## Late work
 
@@ -119,6 +141,8 @@ database, so the suite never touches real data.
   what students receive, who may pause.
 - `test/backup.test.mjs` covers backups: nightly copies, the space limit, the
   full download, and restoring from it.
+- `test/accounts.test.mjs` covers invitations, password resets, and the limit on
+  wrong passwords.
 - `test/safety.e2e.test.mjs` checks in the browser that no work is silently
   lost: autosave and moving to a new device, duplicate names, drawings,
   violations and pauses across a reload, refused submissions, and the

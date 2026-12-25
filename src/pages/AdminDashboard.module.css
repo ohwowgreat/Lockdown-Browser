@@ -105,6 +105,10 @@ h2 {
 
 .teacherActions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
+.resetLink { padding: 0 1.25rem 1rem; }
+
+.error { margin-top: 0.75rem; font-size: 0.875rem; color: var(--danger); }
+
 .empty { padding: 1.5rem; text-align: center; color: var(--muted); font-size: 0.875rem; }
 
 .examList {

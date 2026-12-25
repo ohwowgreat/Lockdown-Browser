@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { ROOT } from './lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const files = ['http.test.mjs', 'socket.test.mjs', 'backup.test.mjs', 'e2e.test.mjs', 'safety.e2e.test.mjs']
+const files = ['http.test.mjs', 'socket.test.mjs', 'backup.test.mjs', 'accounts.test.mjs', 'e2e.test.mjs', 'safety.e2e.test.mjs']
 const failed = []
 
 for (const f of files) {

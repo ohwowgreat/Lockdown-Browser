@@ -1,6 +1,6 @@
 // HTTP-level checks: student payload shape, session ownership, CSV export.
 import { spawnSync } from 'node:child_process'
-import { ROOT, startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, sql, loginAdmin, MC, SHORT } from './lib.mjs'
+import { ROOT, startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, sql, loginAdmin, PASSWORD, MC, SHORT } from './lib.mjs'
 
 const srv = await startServer({ admin: true })
 const a = api(srv.base)
@@ -313,7 +313,7 @@ try {
   const suspended = await a.get('/api/exams', T2)
   t.check('suspended teacher gets 403 with existing token', suspended.status === 403, String(suspended.status))
   t.check('suspended teacher fails /me, so the client logs out', (await a.get('/api/auth/me', T2)).status === 403)
-  t.check('suspended teacher cannot log in', (await a.post('/api/auth/login', { email: 't2@x.com', password: 'pw' })).status === 403)
+  t.check('suspended teacher cannot log in', (await a.post('/api/auth/login', { email: 't2@x.com', password: PASSWORD })).status === 403)
   await a.patch(`/api/admin/teachers/${t2.id}/suspend`, { is_suspended: false }, ADMIN_TOKEN)
   t.check('unsuspend restores access', (await a.get('/api/exams', T2)).status === 200)
   await a.del(`/api/admin/teachers/${t2.id}`, ADMIN_TOKEN)

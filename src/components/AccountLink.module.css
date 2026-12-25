@@ -1,0 +1,3 @@
+.box { background: var(--accent-light); border-radius: var(--radius); padding: 0.875rem 1rem; font-size: 0.8125rem; }
+.row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.row button { white-space: nowrap; }

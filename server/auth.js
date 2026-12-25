@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken'
+import { randomUUID } from 'node:crypto'
 
 // The development secret is public (it is in the repository), so anyone could
 // sign an admin token with it. Only `npm run dev` may use it.
@@ -21,13 +22,26 @@ export function signToken(payload) {
   return jwt.sign(payload, SECRET, { expiresIn: '30d' })
 }
 
+// Marks a browser that has signed in to an account. It opens nothing by itself:
+// it only gives that browser its own count of wrong passwords.
+export function signDevice(teacher_id) {
+  return jwt.sign({ device: randomUUID(), teacher_id }, SECRET, { expiresIn: '365d' })
+}
+export function readDevice(token) {
+  try {
+    const { device, teacher_id } = jwt.verify(String(token || ''), SECRET)
+    return device ? { id: device, teacher_id } : null
+  } catch { return null }
+}
+
 export function verifyToken(token) {
   return jwt.verify(token, SECRET)
 }
 
 // The server registers a lookup so a valid token is still refused once its
-// teacher has been suspended or deleted, instead of working until it expires.
-// Returns false, 'suspended' or 'deleted'.
+// teacher has been suspended or deleted or got a new password, instead of
+// working until it expires. Returns false, 'suspended', 'deleted' or
+// 'password changed'.
 let isBlocked = () => false
 export function configureAuth(opts) {
   if (opts?.isBlocked) isBlocked = opts.isBlocked
@@ -38,8 +52,9 @@ function authenticate(header) {
   if (!header?.startsWith('Bearer ')) return { status: 401, error: 'Not authenticated' }
   let teacher
   try { teacher = verifyToken(header.slice(7)) } catch { return { status: 401, error: 'Invalid or expired token' } }
-  const blocked = isBlocked(teacher.id)
+  const blocked = isBlocked(teacher)
   if (blocked === 'suspended') return { status: 403, error: 'This account has been suspended. Contact your administrator.' }
+  if (blocked === 'password changed') return { status: 401, error: 'Your password was changed. Sign in again.' }
   if (blocked) return { status: 401, error: 'This account no longer exists' }
   return { teacher }
 }

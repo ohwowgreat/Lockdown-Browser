@@ -42,6 +42,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/teacher/login" element={<TeacherLogin />} />
+        <Route path="/teacher/invite" element={<TeacherLogin key="invite" link="invite" />} />
+        <Route path="/teacher/reset" element={<TeacherLogin key="reset" link="reset" />} />
         <Route path="/teacher" element={<ProtectedTeacher><TeacherDashboard /></ProtectedTeacher>} />
         <Route path="/teacher/exam/new" element={<ProtectedTeacher><TeacherExamBuilder /></ProtectedTeacher>} />
         <Route path="/teacher/exam/:id/edit" element={<ProtectedTeacher><TeacherExamBuilder /></ProtectedTeacher>} />

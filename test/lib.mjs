@@ -30,7 +30,8 @@ function freePort() {
 export const ADMIN = { email: 'admin@test.local', password: 'admin-pw' }
 
 // `dir` starts on the data another server left behind with `stop({ keep: true })`.
-export async function startServer({ admin = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'examlock-test-')) } = {}) {
+// `env` adds or overrides environment variables.
+export async function startServer({ admin = false, env = {}, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'examlock-test-')) } = {}) {
   const port = await freePort()
   const child = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
@@ -42,6 +43,7 @@ export async function startServer({ admin = false, dir = fs.mkdtempSync(path.joi
       JWT_SECRET: 'examlock-test-secret',
       ADMIN_EMAIL: admin ? ADMIN.email : '',
       ADMIN_PASSWORD: admin ? ADMIN.password : '',
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -116,20 +118,20 @@ export function api(base) {
 export const MC = (id, text, options, correct) => ({ id, type: 'multiple_choice', text, options, correct })
 export const SHORT = (id, text) => ({ id, type: 'short_answer', text })
 
+export const PASSWORD = 'teacher-pw'
 export async function registerTeacher(a, email, name = email.split('@')[0]) {
-  const { body } = await a.post('/api/auth/register', { email, name, password: 'pw' })
+  // With a superadmin, registering takes an invitation.
+  const { body: { open } } = await a.get('/api/auth/register')
+  const invite = open ? undefined : (await a.post('/api/admin/invites', {}, await loginAdmin(a))).body.token
+  const { body } = await a.post('/api/auth/register', { email, name, password: PASSWORD, invite })
   if (!body?.token) throw new Error(`register failed: ${JSON.stringify(body)}`)
   return body.token
 }
 
-// The superadmin is seeded asynchronously at startup, so retry briefly.
 export async function loginAdmin(a) {
-  for (let i = 0; i < 50; i++) {
-    const { body } = await a.post('/api/auth/login', ADMIN)
-    if (body?.token) return body.token
-    await sleep(100)
-  }
-  throw new Error('admin login never succeeded')
+  const { body } = await a.post('/api/auth/login', ADMIN)
+  if (!body?.token) throw new Error(`admin login failed: ${JSON.stringify(body)}`)
+  return body.token
 }
 
 // Creates an exam, opens it, and returns ids plus the teacher's view of it.

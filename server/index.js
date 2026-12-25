@@ -5,10 +5,10 @@ import Database from 'better-sqlite3'
 import { v4 as uuid } from 'uuid'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import bcrypt from 'bcryptjs'
 import multer from 'multer'
 import fs from 'fs'
-import { signToken, configureAuth, teacherFromToken, requireAuth, requireAdmin } from './auth.js'
+import { configureAuth, teacherFromToken, requireAuth, requireAdmin } from './auth.js'
+import { seedAdmin, setupAccounts } from './accounts.js'
 import { applyRestore, setupBackups } from './backup.js'
 import { limitPasteText } from '../shared/pasteText.js'
 import { normalizeStudentName } from '../shared/studentName.js'
@@ -25,6 +25,8 @@ const io = new Server(httpServer, { cors: { origin: '*' } })
 // join only with a valid teacher token for an exam that teacher owns.
 const studentRoom = id => `session:${id}`
 const teacherRoom = id => `session:${id}:teachers`
+// Every live feed a teacher has open.
+const accountRoom = id => `teacher:${id}`
 // All of one student's connections: normally one, briefly two on a reload.
 const ownRoom = (id, name) => `session:${id}:student:${name}`
 const isConnected = (id, name) => io.sockets.adapter.rooms.has(ownRoom(id, name))
@@ -77,6 +79,7 @@ db.exec(`
     password_hash TEXT NOT NULL,
     is_admin INTEGER DEFAULT 0,
     is_suspended INTEGER DEFAULT 0,
+    password_version INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER DEFAULT (unixepoch())
   );
   CREATE TABLE IF NOT EXISTS exams (
@@ -89,6 +92,14 @@ db.exec(`
     active_session_id TEXT,
     is_active INTEGER DEFAULT 0,
     created_at INTEGER DEFAULT (unixepoch())
+  );
+  CREATE TABLE IF NOT EXISTS account_links (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    teacher_id TEXT,
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS _migrations (id INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS sessions (
@@ -135,6 +146,7 @@ try { db.exec(`ALTER TABLE exams ADD COLUMN teacher_id TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE exams ADD COLUMN settings TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE teachers ADD COLUMN is_admin INTEGER DEFAULT 0`) } catch (_) {}
 try { db.exec(`ALTER TABLE teachers ADD COLUMN is_suspended INTEGER DEFAULT 0`) } catch (_) {}
+try { db.exec(`ALTER TABLE teachers ADD COLUMN password_version INTEGER NOT NULL DEFAULT 0`) } catch (_) {}
 try { db.exec(`ALTER TABLE submissions ADD COLUMN ip TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE exams ADD COLUMN is_archived INTEGER DEFAULT 0`) } catch (_) {}
 try { db.exec(`ALTER TABLE events ADD COLUMN paste_text TEXT`) } catch (_) {}
@@ -170,36 +182,20 @@ db.transaction(() => {
   }
 })()
 
-// Let auth refuse tokens for teachers who were suspended or deleted after login.
-const selectTeacherStatus = db.prepare('SELECT is_suspended FROM teachers WHERE id = ?')
+// Let auth refuse tokens for teachers who were suspended or deleted, or whose
+// password was reset, after login.
+const selectTeacherStatus = db.prepare('SELECT is_suspended, password_version FROM teachers WHERE id = ?')
 configureAuth({
-  isBlocked: id => {
+  isBlocked: ({ id, pv = 0 }) => {
     const t = selectTeacherStatus.get(id)
     if (!t) return 'deleted'
-    return t.is_suspended ? 'suspended' : false
+    if (t.is_suspended) return 'suspended'
+    return t.password_version === pv ? false : 'password changed'
   },
 })
 
-// ── Seed superadmin ───────────────────────────────────────────────────────────
-async function seedAdmin() {
-  const email = process.env.ADMIN_EMAIL
-  const password = process.env.ADMIN_PASSWORD
-  if (!email || !password) return
-  const existing = db.prepare('SELECT id, is_admin FROM teachers WHERE email = ?').get(email.toLowerCase())
-  if (existing) {
-    // Ensure the existing account has admin flag
-    if (!existing.is_admin) {
-      db.prepare('UPDATE teachers SET is_admin = 1 WHERE id = ?').run(existing.id)
-      console.log(`Granted admin to existing account: ${email}`)
-    }
-    return
-  }
-  const hash = await bcrypt.hash(password, 10)
-  db.prepare('INSERT INTO teachers (id, email, name, password_hash, is_admin) VALUES (?, ?, ?, ?, 1)')
-    .run(uuid(), email.toLowerCase(), 'Admin', hash)
-  console.log(`Superadmin created: ${email}`)
-}
-seedAdmin()
+// Before the server listens: until there is an admin, registration is open.
+await seedAdmin(db)
 
 const DEFAULT_SETTINGS = JSON.stringify({ navigation: 'track', copy_paste: 'track', log_keystrokes: false })
 
@@ -263,36 +259,11 @@ function examSummary(e) {
   }
 }
 
-// ── Auth routes ──────────────────────────────────────────────────────────────
-
-app.post('/api/auth/register', async (req, res) => {
-  const { email, name, password } = req.body
-  if (!email || !name || !password) return res.status(400).json({ error: 'All fields required' })
-  if (db.prepare('SELECT id FROM teachers WHERE email = ?').get(email.toLowerCase())) {
-    return res.status(409).json({ error: 'Email already registered' })
-  }
-  const hash = await bcrypt.hash(password, 10)
-  const id = uuid()
-  db.prepare('INSERT INTO teachers (id, email, name, password_hash) VALUES (?, ?, ?, ?)')
-    .run(id, email.toLowerCase(), name, hash)
-  const token = signToken({ id, email: email.toLowerCase(), name, is_admin: false })
-  res.json({ token, teacher: { id, email, name, is_admin: false } })
-})
-
-app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body
-  const teacher = db.prepare('SELECT * FROM teachers WHERE email = ?').get(email?.toLowerCase())
-  if (!teacher) return res.status(401).json({ error: 'Invalid email or password' })
-  if (teacher.is_suspended) return res.status(403).json({ error: 'This account has been suspended. Contact your administrator.' })
-  const ok = await bcrypt.compare(password, teacher.password_hash)
-  if (!ok) return res.status(401).json({ error: 'Invalid email or password' })
-  const payload = { id: teacher.id, email: teacher.email, name: teacher.name, is_admin: !!teacher.is_admin }
-  const token = signToken(payload)
-  res.json({ token, teacher: { id: teacher.id, email: teacher.email, name: teacher.name, is_admin: !!teacher.is_admin } })
-})
-
-app.get('/api/auth/me', requireAuth, (req, res) => {
-  res.json({ teacher: req.teacher })
+setupAccounts({
+  app, db,
+  // After a password reset old tokens are refused; live feeds opened with one
+  // are closed too.
+  signOutEverywhere: teacher_id => io.in(accountRoom(teacher_id)).disconnectSockets(),
 })
 
 // ── Image upload ─────────────────────────────────────────────────────────────
@@ -768,6 +739,7 @@ app.patch('/api/admin/teachers/:id/suspend', requireAdmin, (req, res) => {
 app.delete('/api/admin/teachers/:id', requireAdmin, (req, res) => {
   // Every exam with its student data, then the teacher.
   for (const exam of db.prepare('SELECT id FROM exams WHERE teacher_id = ?').all(req.params.id)) deleteExam(exam.id)
+  db.prepare('DELETE FROM account_links WHERE teacher_id = ?').run(req.params.id)
   db.prepare('DELETE FROM teachers WHERE id = ? AND is_admin = 0').run(req.params.id)
   res.json({ ok: true })
 })
@@ -815,7 +787,7 @@ io.on('connection', (socket) => {
       socket.emit('join_denied', { session_id })
       return
     }
-    socket.join(teacherRoom(session_id))
+    socket.join([teacherRoom(session_id), accountRoom(teacher.id)])
   })
 
   // Tells the student's browser what the server has on record, so a reload
