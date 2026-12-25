@@ -123,6 +123,58 @@ try {
     t.check('the teacher sees the late badge', await visible(dash.getByText('Late: 5 min over time')))
   }
 
+  t.section('A dead or wiped device')
+  {
+    const exam = await createOpenExam(a, token, { questions: [SHORT('q', 'Why?'), { id: 'd', type: 'drawing', text: 'Draw' }], time_limit: 20 })
+    const dash = await (await browser.newContext()).newPage()
+    dash.on('dialog', d => d.accept())
+    await dash.addInitScript(tok => localStorage.setItem('token', tok), token)
+    await dash.goto(`${B}/teacher/exam/${exam.id}?tab=live`)
+    const row = name => dash.locator('[class*="studentRow"]', { hasText: name })
+
+    const old = await newStudent(), gone = await newStudent()
+    await join(old, exam.code, 'Kim')
+    await join(gone, exam.code, 'Gus')
+    // The server is unreachable at first; saving must catch up on its own.
+    await old.route('**/draft', r => r.abort())
+    await old.getByPlaceholder('Your answer...').fill('typed on the old one')
+    t.check('student is told when saving fails', await visible(old.getByText(/Not saved online yet/)))
+    await old.unroute('**/draft')
+    t.check('and when it has caught up', await visible(old.getByText('✓ Saved')))
+    await gone.getByPlaceholder('Your answer...').fill('Gus was here')
+    await visible(gone.getByText('✓ Saved'))
+    t.check('the teacher sees that answers are saved', await visible(row('Kim').getByText(/answers saved/)))
+    t.check('no recovery buttons while connected', (await row('Kim').getByRole('button', { name: 'Allow new device' }).count()) === 0)
+
+    await gone.context().close()
+    await old.goto('about:blank')
+    t.check('the teacher sees the disconnect', await visible(row('Kim').getByText('Disconnected')) && await visible(row('Gus').getByText('Disconnected')))
+
+    const fresh = await newStudent()
+    await tryJoin(fresh, exam.code, 'Kim')
+    t.check('a new device is told to ask the teacher', await visible(fresh.getByText(/ask your teacher to let you back in/)))
+    await row('Kim').getByRole('button', { name: 'Allow new device' }).click()
+    t.check('the release shows', await visible(row('Kim').getByText('May rejoin from any device')))
+    await join(fresh, exam.code, 'Kim')
+    t.check('the answers are on the new device', await fresh.getByPlaceholder('Your answer...').inputValue().then(v => v === 'typed on the old one'))
+    t.check('the row is back to in progress', await visible(row('Kim').getByText('In Progress')))
+
+    // The old device comes back to life with the exam still open.
+    await old.goBack()
+    await old.getByPlaceholder('Your answer...').fill('typing on the wrong one')
+    t.check('the old device says it no longer saves', await visible(old.getByText(/continued on another device/)))
+    await fresh.getByPlaceholder('Your answer...').fill('finished on the new one')
+    await fresh.getByRole('button', { name: /Submit Exam/ }).click()
+    await fresh.waitForURL(/\/student\/done/, { timeout: 10000 })
+
+    await row('Gus').getByRole('button', { name: 'Hand in saved answers' }).click()
+    t.check('handed-in answers show as submitted', await visible(row('Gus').getByText('Submitted')))
+    await dash.getByRole('tab', { name: /^Submissions/ }).click()
+    t.check('and are labelled', await visible(dash.getByText('Handed in by teacher')))
+    const answers = Object.fromEntries((await submissionsOf(exam.session_id, token)).map(s => [s.student_name, s.answers.q]))
+    t.check('both students\' work is in', answers.Kim === 'finished on the new one' && answers.Gus === 'Gus was here', JSON.stringify(answers))
+  }
+
   t.section('Drawings survive a reload')
   {
     const exam = await createOpenExam(a, token, { questions: [{ id: 'd', type: 'drawing', text: 'Draw' }] })

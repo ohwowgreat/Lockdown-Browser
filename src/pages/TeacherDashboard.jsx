@@ -501,6 +501,12 @@ function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSitt
 }
 
 function LivePanel({ exam, mon, setParam }) {
+  const small = { padding: '0.2rem 0.6rem', fontSize: '0.8125rem' }
+  async function act(action, name, question) {
+    if (!confirm(question)) return
+    const error = await mon.studentAction(action, name)
+    if (error) alert(`That did not work: ${error}`)
+  }
   return (
     <div className={styles.stack}>
       <div className={styles.joinBox}>
@@ -517,6 +523,7 @@ function LivePanel({ exam, mon, setParam }) {
                 <span className={styles.studentName}>
                   {s.name}
                   {s.ip && <span className={styles.studentIp}>{s.ip}</span>}
+                  {s.savedAt && !s.submitted && <span className={styles.studentIp}>answers saved {clock(s.savedAt)}</span>}
                 </span>
                 <div className={styles.studentBadges}>
                   {s.violations > 0 && <span className="badge badge-yellow">⚠️ {plural(s.violations, 'violation')}</span>}
@@ -526,7 +533,17 @@ function LivePanel({ exam, mon, setParam }) {
                   {s.paused && !s.submitted && <span className="badge badge-yellow">⏸️ On break</span>}
                   {s.submitted
                     ? <span className="badge badge-green">Submitted</span>
-                    : <span className="badge badge-blue">In Progress</span>}
+                    : s.connected
+                      ? <span className="badge badge-blue">In Progress</span>
+                      : <span className="badge badge-red">Disconnected</span>}
+                  {!s.submitted && !s.connected && exam.is_active && mon.isCurrentSitting && (
+                    s.released
+                      ? <span className="badge badge-yellow">May rejoin from any device</span>
+                      : <button className="btn-ghost" style={small} onClick={() => act('release', s.name, `Let ${s.name} continue on another device?\n\nThe next device to join as “${s.name}” gets their saved answers and remaining time.`)}>Allow new device</button>
+                  )}
+                  {!s.submitted && !s.connected && s.savedAt && (
+                    <button className="btn-ghost" style={small} onClick={() => act('hand-in', s.name, `Hand in the answers ${s.name} had saved at ${clock(s.savedAt)}?\n\nIf they reconnect and submit themselves, their own submission replaces it.`)}>Hand in saved answers</button>
+                  )}
                   {!s.submitted && mon.isCurrentSitting && (
                     <button className="btn-ghost" style={{ padding: '0.2rem 0.6rem', fontSize: '0.8125rem' }} onClick={() => mon.togglePause(s.name, !s.paused)}>
                       {s.paused ? 'Resume' : 'Pause'}
@@ -653,6 +670,7 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
                   {cols.map(q => <td key={q.id}>{answerCell(q, r.sub.answers?.[q.id])}</td>)}
                   <td>
                     <div className={styles.badgeRow}>
+                      {Boolean(r.sub.from_draft) && <span className="badge badge-blue">Handed in by teacher</span>}
                       {r.sub.late && <span className="badge badge-red" title={r.sub.late}>Late: {r.sub.late}</span>}
                       {r.sub.violations > 0 && <span className="badge badge-yellow">{plural(r.sub.violations, 'violation')}</span>}
                       {r.briefExits > 0 && <span className="badge badge-blue">{plural(r.briefExits, 'brief exit')}</span>}

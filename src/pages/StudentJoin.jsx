@@ -53,6 +53,12 @@ export default function StudentJoin() {
         return
       }
       // Store in session storage so StudentExam can pick it up
+      // Saved answers from the server are for a new device, or a browser that
+      // lost its copy. Otherwise the copy here is at least as recent.
+      if (joinedData.saved_answers) {
+        const slot = `ld_answers:${sessionId}:${joinedData.student_name}`
+        if (joinedData.new_device || !localStorage.getItem(slot)) localStorage.setItem(slot, JSON.stringify(joinedData.saved_answers))
+      }
       sessionStorage.clear()
       sessionStorage.setItem('exam', JSON.stringify(joinedData.exam))
       sessionStorage.setItem('studentName', joinedData.student_name)

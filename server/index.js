@@ -24,6 +24,9 @@ const io = new Server(httpServer, { cors: { origin: '*' } })
 // join only with a valid teacher token for an exam that teacher owns.
 const studentRoom = id => `session:${id}`
 const teacherRoom = id => `session:${id}:teachers`
+// All of one student's connections: normally one, briefly two on a reload.
+const ownRoom = (id, name) => `session:${id}:student:${name}`
+const isConnected = (id, name) => io.sockets.adapter.rooms.has(ownRoom(id, name))
 
 app.use(express.json({ limit: '10mb' }))
 
@@ -116,6 +119,9 @@ db.exec(`
     joined_at INTEGER NOT NULL,
     deadline_at INTEGER,
     has_connected INTEGER DEFAULT 0,
+    draft TEXT,
+    draft_at INTEGER,
+    released INTEGER DEFAULT 0,
     PRIMARY KEY (session_id, student_name)
   );
 `)
@@ -133,6 +139,10 @@ try { db.exec(`ALTER TABLE events ADD COLUMN paste_text TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE submissions ADD COLUMN late TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE session_students ADD COLUMN deadline_at INTEGER`) } catch (_) {}
 try { db.exec(`ALTER TABLE session_students ADD COLUMN has_connected INTEGER DEFAULT 0`) } catch (_) {}
+try { db.exec(`ALTER TABLE session_students ADD COLUMN draft TEXT`) } catch (_) {}
+try { db.exec(`ALTER TABLE session_students ADD COLUMN draft_at INTEGER`) } catch (_) {}
+try { db.exec(`ALTER TABLE session_students ADD COLUMN released INTEGER DEFAULT 0`) } catch (_) {}
+try { db.exec(`ALTER TABLE submissions ADD COLUMN from_draft INTEGER DEFAULT 0`) } catch (_) {}
 db.exec(`CREATE INDEX IF NOT EXISTS events_by_student ON events (session_id, student_name)`)
 // One submission per student per session. Best effort: on a legacy database
 // that already holds duplicates the index cannot be built, and the submission
@@ -454,6 +464,7 @@ app.get('/api/exams/code/:code', (req, res) => {
 // it registers a random key, and only that key can rejoin, use the live feed
 // or submit as that name. A second student with the same name is told when
 // they join, not after their work has been thrown away.
+const selectSubmission = db.prepare('SELECT * FROM submissions WHERE session_id = ? AND student_name = ?')
 const selectStudent = db.prepare('SELECT * FROM session_students WHERE session_id = ? AND student_name = ?')
 const studentWithKey = (session_id, student_name, key) => {
   const row = selectStudent.get(session_id, student_name)
@@ -473,10 +484,11 @@ app.post('/api/sessions/:id/students', (req, res) => {
     return res.status(400).json({ error: 'This exam is not open. Check with your teacher.' })
   }
   const holder = selectStudent.get(session_id, student_name)
-  if (holder && holder.student_key !== student_key) {
-    return res.status(409).json({ error: `Someone named “${student_name}” is already in this exam. Add your last name or initial. If that was you on another device, tell your teacher.` })
+  const newDevice = Boolean(holder) && holder.student_key !== student_key
+  if (newDevice && !holder.released) {
+    return res.status(409).json({ error: `Someone named “${student_name}” is already in this exam. Add your last name or initial. If that was you on another device, ask your teacher to let you back in.` })
   }
-  if (db.prepare('SELECT id FROM submissions WHERE session_id = ? AND student_name = ?').get(session_id, student_name)) {
+  if (selectSubmission.get(session_id, student_name)) {
     return res.status(409).json({ error: `“${student_name}” has already submitted this exam. If that was not you, tell your teacher.` })
   }
   // The clock starts at the first join and is kept here, so neither rejoining
@@ -488,21 +500,76 @@ app.post('/api/sessions/:id/students', (req, res) => {
     db.prepare('INSERT INTO session_students (session_id, student_name, student_key, joined_at, deadline_at) VALUES (?, ?, ?, ?, ?)')
       .run(session_id, student_name, student_key, now, deadline)
     announceJoin(session_id, student_name, req.ip || null)
+  } else if (newDevice) {
+    // The teacher let this student move. From here on only the new device
+    // counts; the old one is dropped without being logged as leaving.
+    for (const id of [...(io.sockets.adapter.rooms.get(ownRoom(session_id, student_name)) || [])]) {
+      const old = io.sockets.sockets.get(id)
+      if (old) { old.data = {}; old.disconnect(true) }
+    }
+    db.prepare('UPDATE session_students SET student_key = ?, released = 0, has_connected = 0 WHERE session_id = ? AND student_name = ?')
+      .run(student_key, session_id, student_name)
+    announceJoin(session_id, student_name, req.ip || null)
+    flagStudent(session_id, student_name, 'new_device', 'Continued on another device')
+  } else if (holder.released) {
+    // Back on the original device after all, so the offer to move ends.
+    db.prepare('UPDATE session_students SET released = 0 WHERE session_id = ? AND student_name = ?').run(session_id, student_name)
   }
   // Time left rather than a time of day: the student's clock may be wrong.
-  res.json({ student_name, exam: studentExam(exam), time_left_ms: deadline === null ? null : Math.max(0, deadline - now) })
+  res.json({
+    student_name,
+    exam: studentExam(exam),
+    time_left_ms: deadline === null ? null : Math.max(0, deadline - now),
+    saved_answers: holder?.draft ? JSON.parse(holder.draft) : null,
+    new_device: newDevice,
+  })
+})
+
+// The student's answers so far, replaced on every save. Not a submission: it
+// is what a new device continues from, or what the teacher can hand in for a
+// student who cannot come back.
+app.put('/api/sessions/:id/draft', (req, res) => {
+  const session_id = req.params.id
+  const { student_key, answers } = req.body || {}
+  const student_name = normalizeStudentName(req.body?.student_name)
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return res.status(400).json({ error: 'answers are required' })
+  if (!studentWithKey(session_id, student_name, student_key)) {
+    return res.status(403).json({ error: 'This exam was continued on another device. What you type here is no longer saved.' })
+  }
+  if (selectSubmission.get(session_id, student_name)?.from_draft === 0) {
+    return res.status(409).json({ error: 'This exam has already been submitted.' })
+  }
+  const at = Date.now()
+  db.prepare('UPDATE session_students SET draft = ?, draft_at = ? WHERE session_id = ? AND student_name = ?')
+    .run(JSON.stringify(answers), at, session_id, student_name)
+  io.to(teacherRoom(session_id)).emit('student_saved', { student_name, at })
+  res.json({ ok: true })
 })
 
 // Late work is kept, because it may only have been waiting for a connection,
 // but it is marked so the teacher can decide. The allowance covers slow
-// networks. Returns null for work that is on time.
+// networks. Returns null for work that is on time. `at` is when the answers
+// were last known to be complete: now, or when they were last saved.
 const LATE_ALLOWANCE_MS = 2 * 60_000
-function lateness(session_id, student) {
-  const now = Date.now()
+function lateness(session_id, student, at = Date.now()) {
   const { ended_at } = db.prepare('SELECT ended_at FROM sessions WHERE id = ?').get(session_id) || {}
-  const past = due => (due && now > due + LATE_ALLOWANCE_MS ? Math.floor((now - due) / 60_000) : 0)
+  const past = due => (due && at > due + LATE_ALLOWANCE_MS ? Math.floor((at - due) / 60_000) : 0)
   const overtime = past(student.deadline_at), afterClose = past(ended_at)
   return [overtime && `${overtime} min over time`, afterClose && `${afterClose} min after the exam closed`].filter(Boolean).join(', ') || null
+}
+
+// Stores a student's answers as their submission and tells the monitor. One
+// the teacher handed in from saved answers gives way to the student's own.
+function storeSubmission({ session_id, student_name, answers, violations, ip, late, from_draft }) {
+  const id = selectSubmission.get(session_id, student_name)?.id || uuid()
+  db.transaction(() => {
+    db.prepare('DELETE FROM submissions WHERE id = ?').run(id)
+    db.prepare('INSERT INTO submissions (id, session_id, student_name, answers, violations, ip, late, from_draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, session_id, student_name, JSON.stringify(answers), violations, ip, late, from_draft)
+    if (!from_draft) db.prepare('UPDATE session_students SET draft = NULL, draft_at = NULL, released = 0 WHERE session_id = ? AND student_name = ?').run(session_id, student_name)
+  })()
+  io.to(teacherRoom(session_id)).emit('submission', { id, student_name, violations, answers, ip, late, from_draft, submitted_at: Date.now() })
+  return id
 }
 
 app.post('/api/submissions', (req, res) => {
@@ -511,27 +578,23 @@ app.post('/api/submissions', (req, res) => {
   if (typeof session_id !== 'string' || !session_id || !student_name) return res.status(400).json({ error: 'session_id and student_name are required' })
   const student = studentWithKey(session_id, student_name, student_key)
   if (!student) {
-    return res.status(403).json({ error: `This device did not join the exam as “${student_name}”.` })
+    return res.status(403).json({ error: `This device is not in the exam as “${student_name}”, or the exam was continued on another device.` })
   }
   // First submission stands. The client retries until it gets a success, so a
   // repeat after a lost response must succeed with the original id. A second
   // attempt after a refresh is worth the teacher's attention, so it is logged.
-  const existing = db.prepare('SELECT id FROM submissions WHERE session_id = ? AND student_name = ?').get(session_id, student_name)
-  if (existing) {
+  const existing = selectSubmission.get(session_id, student_name)
+  if (existing && !existing.from_draft) {
     flagStudent(session_id, student_name, 'duplicate_submission', 'Second submission ignored; first one kept')
     return res.json({ id: existing.id, duplicate: true })
   }
-  const id = uuid()
-  const ip = req.ip || null
   // The browser may know of violations it could not send, but it can only add
   // to what the server counted, never lower it.
   const reported = Number.isInteger(violations) ? violations : 0
   const total = Math.max(violationCount(session_id, student_name), reported)
   const late = lateness(session_id, student)
-  db.prepare('INSERT INTO submissions (id, session_id, student_name, answers, violations, ip, late) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, session_id, student_name, JSON.stringify(answers || {}), total, ip, late)
   logEvent(session_id, student_name, 'submitted', late)
-  io.to(teacherRoom(session_id)).emit('submission', { id, student_name, violations: total, answers, ip, late, submitted_at: Date.now() })
+  const id = storeSubmission({ session_id, student_name, answers: answers || {}, violations: total, ip: req.ip || null, late, from_draft: 0 })
   res.json({ id })
 })
 
@@ -562,6 +625,42 @@ app.get('/api/sessions/:id', requireAuth, requireSessionOwner, (req, res) => {
 app.get('/api/sessions/:id/submissions', requireAuth, requireSessionOwner, (req, res) => {
   const subs = db.prepare('SELECT * FROM submissions WHERE session_id = ? ORDER BY submitted_at DESC').all(req.params.id)
   res.json(subs.map(s => ({ ...s, answers: JSON.parse(s.answers) })))
+})
+
+// Who is in the sitting right now, as the server sees it.
+app.get('/api/sessions/:id/students', requireAuth, requireSessionOwner, (req, res) => {
+  const rows = db.prepare('SELECT student_name, draft_at, released FROM session_students WHERE session_id = ?').all(req.params.id)
+  res.json(rows.map(r => ({ student_name: r.student_name, saved_at: r.draft_at, released: Boolean(r.released), connected: isConnected(req.params.id, r.student_name) })))
+})
+
+// Lets a student whose device died or was wiped rejoin under the same name
+// from another one, with their saved answers and their own clock. The next
+// device to join with the name gets it; until then the old one keeps working.
+app.post('/api/sessions/:id/students/release', requireAuth, requireSessionOwner, (req, res) => {
+  const session_id = req.params.id, student_name = normalizeStudentName(req.body?.student_name)
+  if (!selectStudent.get(session_id, student_name)) return res.status(404).json({ error: 'No such student in this sitting' })
+  if (selectSubmission.get(session_id, student_name)) return res.status(409).json({ error: `${student_name} has already submitted` })
+  db.prepare('UPDATE session_students SET released = 1 WHERE session_id = ? AND student_name = ?').run(session_id, student_name)
+  flagStudent(session_id, student_name, 'released', 'Teacher allowed rejoining from another device')
+  res.json({ ok: true })
+})
+
+// Hands in a student's saved answers for them.
+app.post('/api/sessions/:id/students/hand-in', requireAuth, requireSessionOwner, (req, res) => {
+  const session_id = req.params.id, student_name = normalizeStudentName(req.body?.student_name)
+  const student = selectStudent.get(session_id, student_name)
+  if (!student?.draft) return res.status(404).json({ error: 'This student has no saved answers' })
+  if (selectSubmission.get(session_id, student_name)) return res.status(409).json({ error: `${student_name} has already submitted` })
+  flagStudent(session_id, student_name, 'handed_in', 'Teacher handed in the saved answers')
+  storeSubmission({
+    session_id, student_name,
+    answers: JSON.parse(student.draft),
+    violations: violationCount(session_id, student_name),
+    ip: null,
+    late: lateness(session_id, student, student.draft_at),
+    from_draft: 1,
+  })
+  res.json({ ok: true })
 })
 
 app.get('/api/sessions/:id/events', requireAuth, requireSessionOwner, (req, res) => {
@@ -734,7 +833,7 @@ io.on('connection', (socket) => {
     const student_name = normalizeStudentName(auth.student_name)
     const row = studentWithKey(session_id, student_name, auth.student_key)
     if (!row) return
-    socket.join(studentRoom(session_id))
+    socket.join([studentRoom(session_id), ownRoom(session_id, student_name)])
     socket.data.session_id = session_id
     socket.data.student_name = student_name
     // The first connection belongs to the join already on record; later ones
@@ -817,7 +916,8 @@ io.on('connection', (socket) => {
 
   on('disconnect', () => {
     const { session_id, student_name } = socket.data
-    if (session_id && student_name) {
+    // On a reload the new connection can arrive before the old one ends.
+    if (session_id && student_name && !isConnected(session_id, student_name)) {
       logEvent(session_id, student_name, 'disconnected')
       io.to(teacherRoom(session_id)).emit('student_left', { student_name, at: Date.now() })
     }

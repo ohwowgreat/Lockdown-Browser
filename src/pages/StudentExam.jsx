@@ -2,10 +2,12 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ReactSketchCanvas } from 'react-sketch-canvas'
 import { useLockdown } from '../hooks/useLockdown'
+import { useAutosave } from '../hooks/useAutosave'
 import { useDesmos } from '../hooks/useDesmos'
 import { useAuth } from '../context/AuthContext'
 import styles from './StudentExam.module.css'
 
+const SAVE_LABELS = { saving: 'Saving…', saved: '✓ Saved', retrying: 'Not saved online yet, retrying…', refused: 'Not saved' }
 const CALC_LABELS = { scientific: 'Scientific Calculator', graphing: 'Graphing Calculator' }
 
 function CalculatorPanel({ type }) {
@@ -232,6 +234,11 @@ export default function StudentExam() {
     settings: exam?.settings,
   })
 
+  const autosave = useAutosave({
+    enabled: Boolean(exam && !submitted && !preview),
+    sessionId, studentName, studentKey, answers,
+  })
+
   const submitExam = useCallback(async () => {
     if (submitting || submitted || !sessionId) return
     setSubmitting(true)
@@ -311,6 +318,8 @@ export default function StudentExam() {
         </div>
       )}
 
+      {autosave.error && !submitted && <div className={styles.offlineBar} role="alert">⚠️ {autosave.error}</div>}
+
       {/* Break overlay — teacher granted a pause (e.g. bathroom). Hides the
           exam, suppresses violations, and waits for the teacher to resume. */}
       {paused && !preview && (
@@ -360,6 +369,7 @@ export default function StudentExam() {
         <div className={styles.headerRight}>
           <span className={styles.studentBadge}>👤 {studentName}</span>
           <span className={styles.progress}>{answered}/{total} answered</span>
+          {autosave.status && <span className={styles.progress}>{SAVE_LABELS[autosave.status]}</span>}
           {timeLeft !== null && (
             <span className={`${styles.timer} ${timeLeft < 60 ? styles.timerRed : ''}`}>
               ⏱ {formatTime(timeLeft)}

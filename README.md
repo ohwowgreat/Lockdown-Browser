@@ -47,8 +47,19 @@ the CSV, and the teacher decides whether it counts.
 
 A name belongs to the first browser that joins a sitting with it. That browser
 can close the tab and rejoin; anyone else using the same name is asked to add
-an initial. A student who has to switch devices, or whose browser data was
-cleared, rejoins under a slightly different name, such as "Alex B 2".
+an initial.
+
+## Saved answers and broken devices
+
+Answers are saved to the server every couple of seconds while a student works,
+and on the student's device in between, so a lost connection loses nothing. The
+Live tab shows who is disconnected and when their answers were last saved. For
+a disconnected student the teacher can:
+
+- **Allow new device**: the next device to join with that name continues with
+  the saved answers and the remaining time. The old device stops counting.
+- **Hand in saved answers**: submits what was saved, for a student who cannot
+  come back. If the student submits after all, their own submission replaces it.
 
 ## Locked-down devices
 
@@ -72,7 +83,8 @@ database, so the suite never touches real data.
 - `test/socket.test.mjs` covers Socket.IO access: who may join the live feed,
   what students receive, who may pause.
 - `test/safety.e2e.test.mjs` checks in the browser that no work is silently
-  lost: duplicate names, drawings, violations and pauses across a reload, refused submissions, and the
+  lost: autosave and moving to a new device, duplicate names, drawings,
+  violations and pauses across a reload, refused submissions, and the
   exam builder's answer key and failed saves.
 - `test/e2e.test.mjs` drives the built app in headless Chromium. Both browser
   suites skip when Playwright is not available. To enable them either install

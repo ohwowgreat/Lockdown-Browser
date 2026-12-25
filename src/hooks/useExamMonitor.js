@@ -28,7 +28,8 @@ function logLine(e) {
 }
 
 const newStudent = (name, extra = {}) => ({
-  name, violations: 0, notes: 0, briefExits: 0, envFlags: 0, submitted: false, ip: null, paused: false, ...extra,
+  name, violations: 0, notes: 0, briefExits: 0, envFlags: 0, submitted: false, ip: null, paused: false,
+  connected: false, savedAt: null, released: false, ...extra,
 })
 
 // The teacher's live view of one exam sitting: who is in, what they have
@@ -77,7 +78,8 @@ export function useExamMonitor({ exam, sessionParam }) {
       Promise.all([
         fetch(`/api/sessions/${sid}/submissions`, { headers: authHeaders() }).then(r => (r.ok ? r.json() : [])),
         fetch(`/api/sessions/${sid}/events`, { headers: authHeaders() }).then(r => (r.ok ? r.json() : [])),
-      ]).then(([subs, evts]) => {
+        fetch(`/api/sessions/${sid}/students`, { headers: authHeaders() }).then(r => (r.ok ? r.json() : [])),
+      ]).then(([subs, evts, present]) => {
         setSubmissions(subs)
         setEvents(evts)
         setLog(evts.slice(-50).reverse().map(e => {
@@ -106,6 +108,10 @@ export function useExamMonitor({ exam, sessionParam }) {
             s.ip = s.ip || sub.ip || null
           }
         }
+        for (const p of present) {
+          const s = map[p.student_name] || (map[p.student_name] = newStudent(p.student_name))
+          Object.assign(s, { connected: p.connected, savedAt: p.saved_at, released: p.released })
+        }
         setStudents(Object.values(map))
       })
     }
@@ -125,8 +131,8 @@ export function useExamMonitor({ exam, sessionParam }) {
     })
     socket.on('student_joined', ({ student_name, ip }) => {
       setStudents(s => s.find(x => x.name === student_name)
-        ? s.map(x => x.name === student_name ? { ...x, ip: x.ip || ip || null } : x)
-        : [...s, newStudent(student_name, { ip: ip || null })])
+        ? s.map(x => x.name === student_name ? { ...x, ip: x.ip || ip || null, connected: true, released: false } : x)
+        : [...s, newStudent(student_name, { ip: ip || null, connected: true })])
       addLog(`${student_name} joined${ip ? ` (${ip})` : ''}`, 'info')
       appendEvent(student_name, 'joined', ip ? `IP ${ip}` : null)
     })
@@ -135,7 +141,11 @@ export function useExamMonitor({ exam, sessionParam }) {
       addLog(`${student_name} ${paused ? 'paused (break)' : 'resumed'}`, 'info')
       appendEvent(student_name, paused ? 'paused' : 'resumed', null, at)
     })
+    socket.on('student_saved', ({ student_name, at }) => {
+      setStudents(s => s.map(x => x.name === student_name ? { ...x, savedAt: at } : x))
+    })
     socket.on('student_left', ({ student_name }) => {
+      setStudents(s => s.map(x => x.name === student_name ? { ...x, connected: false } : x))
       addLog(`${student_name} disconnected`, 'info')
       appendEvent(student_name, 'disconnected')
     })
@@ -161,6 +171,7 @@ export function useExamMonitor({ exam, sessionParam }) {
       appendEvent(student_name, 'env', detail, at)
     })
     socket.on('student_flag', ({ student_name, type, detail, at }) => {
+      if (type === 'released') setStudents(s => s.map(x => x.name === student_name ? { ...x, released: true } : x))
       addLog(`${student_name}: ${detail}`, 'warn')
       appendEvent(student_name, type, detail, at)
     })
@@ -169,12 +180,13 @@ export function useExamMonitor({ exam, sessionParam }) {
       addLog(`${student_name} typed: ${preview}`, 'keystroke')
       appendEvent(student_name, 'keystrokes', keys.map(k => k.key).join(', '), at)
     })
-    socket.on('submission', ({ student_name, violations, answers, ip, late, submitted_at }) => {
+    socket.on('submission', ({ student_name, violations, answers, ip, late, from_draft, submitted_at }) => {
       loadSessions()
       setStudents(s => s.map(x => x.name === student_name ? { ...x, submitted: true, ip: x.ip || ip || null } : x))
-      setSubmissions(prev => prev.find(p => p.student_name === student_name)
-        ? prev
-        : [...prev, { student_name, violations, answers: answers || {}, ip, late, submitted_at }])
+      // The student's own submission replaces one the teacher handed in.
+      setSubmissions(prev => [...prev.filter(p => p.student_name !== student_name),
+        { student_name, violations, answers: answers || {}, ip, late, from_draft, submitted_at }])
+      if (from_draft) return   // the hand-in itself is already in the log
       addLog(`${student_name} submitted${late ? ` (late: ${late})` : ''}`, 'ok')
       appendEvent(student_name, 'submitted', late, submitted_at)
     })
@@ -184,6 +196,19 @@ export function useExamMonitor({ exam, sessionParam }) {
 
   const togglePause = useCallback((student_name, paused) => {
     socketRef.current?.emit('set_pause', { session_id: sidRef.current, student_name, paused })
+  }, [])
+
+  // Actions for a student who cannot carry on alone. Returns an error or ''.
+  const studentAction = useCallback(async (action, student_name) => {
+    try {
+      const res = await fetch(`/api/sessions/${sidRef.current}/students/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ student_name }),
+      })
+      if (res.ok) return ''
+      return (await res.json().catch(() => ({}))).error || `error ${res.status}`
+    } catch { return 'no connection to the server' }
   }, [])
 
   // The export route needs the bearer token, which a plain download link
@@ -214,5 +239,5 @@ export function useExamMonitor({ exam, sessionParam }) {
 
   const isCurrentSitting = !exam || !sid || sid === exam.active_session_id
 
-  return { sid, sessions, students, submissions, events, log, exporting, denied, isCurrentSitting, togglePause, exportCsv, loadSessions }
+  return { sid, sessions, students, submissions, events, log, exporting, denied, isCurrentSitting, togglePause, studentAction, exportCsv, loadSessions }
 }

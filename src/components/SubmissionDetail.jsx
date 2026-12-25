@@ -11,7 +11,7 @@ export function calcScore(questions, answers) {
 
 const EVENT_ICON = {
   violation: '⚠️ ', note: '📋 ', submitted: '✅ ', joined: '→ ', disconnected: '← ',
-  keystrokes: '⌨️ ', brief_exit: '↩ ', env: '🖥 ', duplicate_submission: '⚠️ ',
+  keystrokes: '⌨️ ', brief_exit: '↩ ', env: '🖥 ', duplicate_submission: '⚠️ ', released: '🔑 ', new_device: '💻 ', handed_in: '✅ ',
 }
 
 // One student's full submission: every answer graded where possible, then
