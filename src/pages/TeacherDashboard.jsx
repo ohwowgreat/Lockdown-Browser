@@ -276,7 +276,7 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
     if (!data) return
     setParam({ session: null })
     await refreshExams()
-    setNotice(exam.is_active ? 'Exam closed. No one else can join.' : 'Exam open. Students can join with the code.')
+    setNotice(exam.is_active ? 'Exam closed. No one else can join. Work handed in more than 2 minutes from now is marked late.' : 'Exam open. Students can join with the code.')
   }
   async function copyText(text, what) {
     try { await navigator.clipboard.writeText(text); setNotice(`${what} copied`) } catch { setNotice('Could not copy') }
@@ -591,7 +591,7 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
       .sort((a, b) => submittedMs(b) - submittedMs(a))
       .map(sub => {
         const extra = perStudent[sub.student_name] || { briefExits: 0, env: 0, duplicate: false }
-        const attention = sub.violations > 0 || extra.env > 0 || extra.duplicate
+        const attention = sub.violations > 0 || Boolean(sub.late) || extra.env > 0 || extra.duplicate
         return { sub, ...extra, attention, score: calcScore(exam.questions, sub.answers || {}) }
       })
       .filter(r => !attentionOnly || r.attention)
@@ -653,6 +653,7 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
                   {cols.map(q => <td key={q.id}>{answerCell(q, r.sub.answers?.[q.id])}</td>)}
                   <td>
                     <div className={styles.badgeRow}>
+                      {r.sub.late && <span className="badge badge-red" title={r.sub.late}>Late: {r.sub.late}</span>}
                       {r.sub.violations > 0 && <span className="badge badge-yellow">{plural(r.sub.violations, 'violation')}</span>}
                       {r.briefExits > 0 && <span className="badge badge-blue">{plural(r.briefExits, 'brief exit')}</span>}
                       {r.env > 0 && <span className="badge badge-yellow">{plural(r.env, 'environment flag')}</span>}

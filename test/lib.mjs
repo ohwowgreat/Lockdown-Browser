@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
+import Database from 'better-sqlite3'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -163,6 +164,16 @@ export function ensureBuild() {
   if (fs.existsSync(path.join(ROOT, 'dist/index.html'))) return
   const r = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: ROOT, stdio: 'inherit' })
   if (r.status !== 0) process.exit(r.status)
+}
+
+// Runs one statement against a test server's database, for states that would
+// take too long to reach for real (a deadline that passed ten minutes ago).
+export function sql(srv, statement, ...args) {
+  const db = new Database(path.join(srv.dir, 'test.db'))
+  try {
+    const q = db.prepare(statement)
+    return q.reader ? q.all(...args) : q.run(...args)
+  } finally { db.close() }
 }
 
 // Loads Playwright from the project (if installed as a dev dependency) or from

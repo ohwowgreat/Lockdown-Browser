@@ -1,7 +1,7 @@
 // Browser checks that nobody's work is silently lost: two students with one
 // name, drawings across a reload, refused submissions, and the exam builder's
 // answer key and failed saves. Skips cleanly when Playwright is not available.
-import { startServer, checker, api, registerTeacher, createOpenExam, loadPlaywright, ensureBuild, MC, SHORT } from './lib.mjs'
+import { startServer, checker, api, registerTeacher, createOpenExam, sql, loadPlaywright, ensureBuild, MC, SHORT } from './lib.mjs'
 
 const pw = loadPlaywright()
 if (!pw) {
@@ -78,6 +78,49 @@ try {
     await p.getByRole('button', { name: /Submit Exam/ }).click()
     await p.waitForURL(/\/student\/done/, { timeout: 10000 })
     t.check('submitting again works', (await submissionsOf(exam.session_id, token))[0]?.answers.q === 'keep me')
+  }
+
+  t.section('A reload does not reset the exam')
+  {
+    const exam = await createOpenExam(a, token, { questions: [SHORT('q', 'Why?')], time_limit: 10, settings: { navigation: 'track', copy_paste: 'off', log_keystrokes: true } })
+    const p = await newStudent()
+    await join(p, exam.code, 'Vic')
+    t.check('student is told keystrokes are logged', await visible(p.getByText(/Keystroke logging is on/)))
+    await p.waitForTimeout(800)   // entering fullscreen would count as coming back
+    await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+    t.check('violation shown', await visible(p.getByText(/1 violation$/)))
+    await p.reload()
+    t.check('violation still shown after a reload', await visible(p.getByText(/1 violation$/)))
+
+    const dash = await (await browser.newContext()).newPage()
+    await dash.addInitScript(tok => localStorage.setItem('token', tok), token)
+    await dash.goto(`${B}/teacher/exam/${exam.id}?tab=live`)
+    await dash.getByRole('button', { name: 'Pause' }).click()
+    const overlay = p.getByText(/paused by your teacher/)
+    await visible(overlay)
+    await p.reload()
+    await p.getByText('Why?').waitFor({ state: 'attached' })
+    t.check('still paused as soon as the page is back', await overlay.isVisible())
+    await p.waitForTimeout(800)
+    t.check('and after the server has answered', await overlay.isVisible())
+    // Resumed while the student's page was closed.
+    await p.goto('about:blank')
+    await dash.getByRole('button', { name: 'Resume' }).click()
+    await dash.getByRole('button', { name: 'Pause' }).waitFor()
+    await p.goBack()
+    t.check('a resume missed while away is picked up', await visible(p.getByText('Why?')) && await overlay.waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false))
+
+    await p.getByPlaceholder('Your answer...').fill('written in time')
+    await p.waitForTimeout(200)
+    sql(srv, 'UPDATE session_students SET deadline_at = ? WHERE session_id = ?', Date.now() - 5.5 * 60_000, exam.session_id)
+    await p.evaluate(() => sessionStorage.setItem('deadline', String(Date.now() - 1000)))
+    await p.reload()
+    await p.waitForURL(/\/student\/done/, { timeout: 10000 })
+    const [sub] = await submissionsOf(exam.session_id, token)
+    t.check('time running out while away submits the saved answers', sub?.answers.q === 'written in time', JSON.stringify(sub))
+    t.check('with the violation and the late mark', sub?.violations === 1 && sub.late === '5 min over time', JSON.stringify(sub))
+    await dash.getByRole('tab', { name: /^Submissions/ }).click()
+    t.check('the teacher sees the late badge', await visible(dash.getByText('Late: 5 min over time')))
   }
 
   t.section('Drawings survive a reload')

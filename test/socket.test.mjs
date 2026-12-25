@@ -1,7 +1,7 @@
 // Socket.IO access checks: who may join the live monitor feed, what students
 // can and cannot receive, and who may pause a student.
 import { io } from 'socket.io-client'
-import { startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, loginAdmin, sleep, SHORT, MC } from './lib.mjs'
+import { startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, sql, loginAdmin, sleep, SHORT, MC } from './lib.mjs'
 
 const MONITOR_EVENTS = ['student_joined', 'student_violation', 'student_note', 'student_brief_exit', 'student_env', 'student_keystrokes', 'submission', 'student_left']
 
@@ -59,7 +59,7 @@ try {
   await sleep(300)
 
   // Bob's events. The payload names Ada on purpose: the server must ignore it.
-  bob.emit('violation', { session_id: SID, student_name: 'Ada', count: 1, reason: 'Exited fullscreen' })
+  bob.emit('violation', { session_id: SID, student_name: 'Ada', count: 0, reason: 'Exited fullscreen' })
   bob.emit('env', { detail: 'More than one display connected' })
   bob.emit('note', { action: 'copied text' })
   bob.emit('note', { action: 'pasted text', question_id: 'q2', paste_text: 'x'.repeat(5000) })
@@ -70,7 +70,7 @@ try {
   ghost.emit('violation', { count: 9 })
   noTok.emit('violation', { session_id: SID, student_name: 'Ada', count: 9 })
   legacy.emit('violation', { session_id: SID, student_name: 'Legacy', count: 9 })
-  await submit(a, { session_id: SID, student_name: 'Bob', student_key: bobKey, answers: { q1: 1 }, violations: 1 })
+  await submit(a, { session_id: SID, student_name: 'Bob', student_key: bobKey, answers: { q1: 1 }, violations: 0 })
   await sleep(300)
 
   // Unauthorized pause attempts, then the owner's real one.
@@ -83,6 +83,32 @@ try {
   await sleep(300)
   bob.disconnect()
   await sleep(300)
+
+  t.section('A reload resets nothing')
+  t.check('the violation number is the server\'s, not the browser\'s', owner.got('student_violation')[0]?.payload?.count === 1)
+  t.check('a submission cannot lower the violation count', owner.got('submission')[0]?.payload?.violations === 1)
+  const seenBefore = owner.received.length
+  ada.disconnect()
+  await sleep(200)
+  const ada2 = sock('Ada after a reload', asStudent(SID, 'Ada', adaKey))
+  await connected(ada2)
+  await sleep(200)
+  t.check('Ada is still paused', ada2.got('student_state')[0]?.payload?.paused === true, JSON.stringify(ada2.received))
+  t.check('the monitor sees her leave and come back', owner.received.slice(seenBefore).map(r => r.ev).join() === 'student_left,student_joined', owner.received.slice(seenBefore).map(r => r.ev).join())
+  owner.emit('set_pause', { session_id: SID, student_name: 'Ada', paused: false })
+  ada2.emit('violation', { reason: 'one' })
+  ada2.emit('violation', { reason: 'two' })
+  await sleep(200)
+  ada2.disconnect()
+  const ada3 = sock('Ada after another reload', asStudent(SID, 'Ada', adaKey))
+  await connected(ada3)
+  ada3.emit('violation', { count: 1, reason: 'three' })
+  await sleep(300)
+  t.check('Ada is told she has 2 violations and no pause', ada3.got('student_state')[0]?.payload?.violations === 2 && ada3.got('student_state')[0].payload.paused === false, JSON.stringify(ada3.received))
+  t.check('the next one is number 3', owner.got('student_violation').at(-1)?.payload?.count === 3)
+  // The checks below are about the first part of the test.
+  owner.received.length = seenBefore
+  sql(srv, "DELETE FROM events WHERE student_name = 'Ada' AND type = 'violation'")
 
   t.section('Owner monitor socket')
   t.check('owner is not denied', owner.got('join_denied').length === 0)
@@ -153,6 +179,17 @@ try {
   await sleep(500)
   t.check('server still answers', await a.get(`/api/sessions/${SID}`, T1).then(r => r.status === 200, () => false), srv.log().slice(-400))
   t.check('the other sockets stayed connected', owner.connected && vandal.connected)
+
+  t.section('Deleting an exam while a student is connected')
+  const doomed = await createOpenExam(a, T1, { title: 'Doomed' })
+  const eve = sock('Eve', asStudent(doomed.session_id, 'Eve', await joinAs(a, doomed.session_id, 'Eve')))
+  await connected(eve)
+  await a.del(`/api/exams/${doomed.id}`, T1)
+  eve.emit('violation', { reason: 'late' })
+  await sleep(100)
+  eve.disconnect()
+  await sleep(200)
+  t.check('leaves no records behind', sql(srv, 'SELECT * FROM events WHERE session_id = ?', doomed.session_id).length === 0)
 
   t.section('Suspended teacher cannot join the live feed')
   const ADMIN_TOKEN = await loginAdmin(a)

@@ -152,9 +152,6 @@ export default function StudentExam() {
   // Where answers are mirrored locally so a dropped connection, refresh, or
   // crash never loses work. Keyed per session+student.
   const answersKey = sessionId && studentName ? `ld_answers:${sessionId}:${studentName}` : null
-  // When this student first opened the exam, so a refresh resumes the same
-  // countdown instead of restarting it.
-  const startKey = sessionId && studentName ? `ld_start:${sessionId}:${studentName}` : null
 
   // Track connectivity so we can show the student whether their work is syncing.
   useEffect(() => {
@@ -189,6 +186,10 @@ export default function StudentExam() {
     setExam(parsed)
     setStudentName(n)
     setStudentKey(k)
+    // Set at the join from the time the server says is left, so a reload
+    // resumes the same countdown.
+    const due = Number(sessionStorage.getItem('deadline'))
+    if (due) setDeadline(due)
 
     // Use the teacher's active session — do NOT create a new one
     const activeSession = parsed.active_session_id
@@ -196,18 +197,6 @@ export default function StudentExam() {
     setSessionId(activeSession)
     sessionStorage.setItem('sessionId', activeSession)
   }, [nav])
-
-  // Timer: anchor the deadline to the first time this student opened the exam.
-  useEffect(() => {
-    if (preview || !exam || !startKey || !(exam.time_limit > 0)) return
-    let start = 0
-    try { start = Number(localStorage.getItem(startKey)) || 0 } catch (_) {}
-    if (!start) {
-      start = Date.now()
-      try { localStorage.setItem(startKey, String(start)) } catch (_) {}
-    }
-    setDeadline(start + exam.time_limit * 60 * 1000)
-  }, [preview, exam, startKey])
 
   // Restore any locally-saved answers (e.g. after an accidental refresh while
   // offline) once we know which session/student this is.
@@ -275,13 +264,12 @@ export default function StudentExam() {
     setSubmitted(true)
     try {
       if (answersKey) localStorage.removeItem(answersKey)
-      if (startKey) localStorage.removeItem(startKey)
     } catch (_) {}
     // Exit fullscreen
     if (document.exitFullscreen) document.exitFullscreen()
     sessionStorage.clear()
     nav('/student/done')
-  }, [submitting, submitted, sessionId, studentName, studentKey, answers, violations, answersKey, startKey, nav])
+  }, [submitting, submitted, sessionId, studentName, studentKey, answers, violations, answersKey, nav])
 
   // Time is up: submit whatever is there.
   useEffect(() => {
@@ -325,7 +313,7 @@ export default function StudentExam() {
 
       {/* Break overlay — teacher granted a pause (e.g. bathroom). Hides the
           exam, suppresses violations, and waits for the teacher to resume. */}
-      {paused && (
+      {paused && !preview && (
         <div className={styles.breakOverlay}>
           <div className={styles.breakBox}>
             <div className={styles.breakIcon}>⏸️</div>
@@ -384,6 +372,9 @@ export default function StudentExam() {
       </header>
 
       <main className={styles.main}>
+        {!preview && exam.settings?.log_keystrokes && (
+          <p className={styles.pasteNotice}>Keystroke logging is on. Your teacher can see every key you press during this exam.</p>
+        )}
         {!preview && exam.settings?.copy_paste !== 'off' && exam.questions.some(q => q.type === 'short_answer' || q.type === 'essay') && (
           <p className={styles.pasteNotice}>Your teacher can review text you try to paste into an answer.</p>
         )}

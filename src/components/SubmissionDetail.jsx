@@ -68,7 +68,7 @@ export default function SubmissionDetail({ sub, exam, events }) {
               <div key={e.id ?? i} className={`${styles.eventRow} ${styles[`event_${e.type}`] || ''}`}>
                 <span className={styles.eventTime}>{new Date(e.at).toLocaleTimeString()}</span>
                 <div className={styles.eventMsg}>
-                  {EVENT_ICON[e.type] || ''}{e.detail || e.type}
+                  {EVENT_ICON[e.type] || ''}{e.type === 'submitted' && e.detail ? `submitted late: ${e.detail}` : e.detail || e.type}
                   <PasteText text={e.paste_text} />
                 </div>
               </div>

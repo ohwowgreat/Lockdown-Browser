@@ -39,9 +39,9 @@ export default function StudentJoin() {
         setLoading(false)
         return
       }
-      const exam = await res.json()
-      const studentKey = studentKeyFor(exam.active_session_id, wantedName)
-      const joined = await fetch(`/api/sessions/${exam.active_session_id}/students`, {
+      const { active_session_id: sessionId } = await res.json()
+      const studentKey = studentKeyFor(sessionId, wantedName)
+      const joined = await fetch(`/api/sessions/${sessionId}/students`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ student_name: wantedName, student_key: studentKey }),
@@ -53,9 +53,11 @@ export default function StudentJoin() {
         return
       }
       // Store in session storage so StudentExam can pick it up
-      sessionStorage.setItem('exam', JSON.stringify(exam))
+      sessionStorage.clear()
+      sessionStorage.setItem('exam', JSON.stringify(joinedData.exam))
       sessionStorage.setItem('studentName', joinedData.student_name)
       sessionStorage.setItem('studentKey', studentKey)
+      if (joinedData.time_left_ms !== null) sessionStorage.setItem('deadline', String(Date.now() + joinedData.time_left_ms))
       nav('/student/exam')
     } catch {
       setError('Could not connect. Make sure you are on the same network as your teacher.')

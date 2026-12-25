@@ -39,7 +39,9 @@ export function useLockdown({ sessionId, studentName, studentKey, enabled = true
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [warningMsg, setWarningMsg] = useState('')
   const [awayBlocked, setAwayBlocked] = useState(false)  // overlay when blocked + returned
-  const [paused, setPaused] = useState(false)            // teacher-granted break
+  // Teacher-granted break. Mirrored to sessionStorage so a reload does not show
+  // the questions while waiting for the server to confirm it.
+  const [paused, setPaused] = useState(() => sessionStorage.getItem('paused') === '1')
 
   const violationsRef    = useRef(0)
   const socketRef        = useRef(null)
@@ -54,7 +56,7 @@ export function useLockdown({ sessionId, studentName, studentKey, enabled = true
   const heartbeatAwayRef = useRef(false)  // heartbeat has an episode open
   const smallWindowRef   = useRef(false)  // currently flagged as small
   const blockNavRef      = useRef(s.navigation === 'block')
-  const pausedRef        = useRef(false)  // synchronous gate for event handlers
+  const pausedRef        = useRef(paused) // synchronous gate for event handlers
 
   useEffect(() => { sessionIdRef.current = sessionId },   [sessionId])
   useEffect(() => { studentNameRef.current = studentName }, [studentName])
@@ -71,7 +73,7 @@ export function useLockdown({ sessionId, studentName, studentKey, enabled = true
     const count = violationsRef.current
     setViolations(count)
     warn(`⚠️ Violation #${count}: ${reason}`)
-    if (socketRef.current) socketRef.current.emit('violation', { count, reason })
+    if (socketRef.current) socketRef.current.emit('violation', { reason })
   }, [warn])
 
   const recordEnv = useCallback((detail) => {
@@ -150,10 +152,11 @@ export function useLockdown({ sessionId, studentName, studentKey, enabled = true
     // including ones buffered while offline, and re-sent on every reconnect.
     const socket = io({ auth: { role: 'student', session_id: sessionIdRef.current, student_name: studentNameRef.current, student_key: studentKeyRef.current } })
     socketRef.current = socket
-    function onPauseState({ student_name, paused: p }) {
-      if (student_name !== studentNameRef.current) return
+    function applyPause(p) {
+      if (p === pausedRef.current) return
       pausedRef.current = p
       setPaused(p)
+      sessionStorage.setItem('paused', p ? '1' : '0')
       if (p) {
         // Starting a break: cancel any pending away-episode so the break
         // itself never counts, and let the student leave the page freely.
@@ -164,10 +167,21 @@ export function useLockdown({ sessionId, studentName, studentKey, enabled = true
         requestFullscreen()
       }
     }
+    function onPauseState({ student_name, paused: p }) {
+      if (student_name === studentNameRef.current) applyPause(p)
+    }
+    // The server's record, sent on every connect and after each violation.
+    function onStudentState({ violations: n, paused: p }) {
+      violationsRef.current = Math.max(violationsRef.current, n)
+      setViolations(violationsRef.current)
+      applyPause(p)
+    }
     socket.on('pause_state', onPauseState)
+    socket.on('student_state', onStudentState)
     return () => {
       flushKeystrokes()
       socket.off('pause_state', onPauseState)
+      socket.off('student_state', onStudentState)
       socket.disconnect()
     }
   }, [enabled, sessionId, flushKeystrokes, cancelAway, requestFullscreen])

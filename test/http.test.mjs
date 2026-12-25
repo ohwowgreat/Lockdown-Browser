@@ -1,6 +1,6 @@
 // HTTP-level checks: student payload shape, session ownership, CSV export.
 import { spawnSync } from 'node:child_process'
-import { ROOT, startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, loginAdmin, MC, SHORT } from './lib.mjs'
+import { ROOT, startServer, checker, api, registerTeacher, createOpenExam, joinAs, submit, sql, loginAdmin, MC, SHORT } from './lib.mjs'
 
 const srv = await startServer({ admin: true })
 const a = api(srv.base)
@@ -14,13 +14,17 @@ try {
   })
 
   t.section('Student payload (join by code)')
-  const joined = await a.get(`/api/exams/code/${code}`)
-  t.check('join by code succeeds', joined.status === 200, String(joined.status))
+  const lookup = await a.get(`/api/exams/code/${code}`)
+  t.check('the code alone finds the exam', lookup.status === 200 && lookup.body?.active_session_id === SID, lookup.text)
+  t.check('the code alone does not show the questions', !lookup.text.includes('2+2?') && !lookup.text.includes('"questions"'), lookup.text)
+  const joined = await a.post(`/api/sessions/${SID}/students`, { student_name: 'Pia', student_key: 'p'.repeat(20) })
+  t.check('joining succeeds', joined.status === 200, joined.text)
+  t.check('joining is on record even if the exam page never connects', (await a.get(`/api/sessions/${SID}/events`, T1)).body.some(e => e.type === 'joined' && e.student_name === 'Pia' && e.detail?.startsWith('IP ')))
   t.check('payload has no answer key', !joined.text.includes('"correct"'))
   t.check('payload has no teacher id', !joined.text.includes('"teacher_id"'))
-  t.check('payload keeps options', joined.body?.questions?.[0]?.options?.length === 2)
-  t.check('payload keeps settings', typeof joined.body?.settings === 'object')
-  t.check('payload keeps active session id', joined.body?.active_session_id === SID)
+  t.check('payload keeps options', joined.body?.exam?.questions?.[0]?.options?.length === 2)
+  t.check('payload keeps settings', typeof joined.body?.exam?.settings === 'object')
+  t.check('payload keeps active session id', joined.body?.exam?.active_session_id === SID)
   const teacherView = await a.get(`/api/exams/${id}`, T1)
   t.check('teacher view still has the answer key', teacherView.text.includes('"correct"'))
   const { body: closed } = await a.post('/api/exams', { title: 'Closed', questions: [MC('c1', '?', ['a', 'b'], 0)], time_limit: 0 }, T1)
@@ -73,6 +77,70 @@ try {
   t.check('joining again after submitting is refused', (await a.post(students, { student_name: 'Sam Lee', student_key: KEY })).status === 409)
   t.check('a closed exam cannot be joined', (await a.post(`/api/sessions/${(await a.get(`/api/exams/${closed.id}`, T1)).body.active_session_id}/students`, { student_name: 'Sam', student_key: KEY })).status === 400)
   t.check('saving an exam that is gone fails', (await a.put('/api/exams/nope', { title: 'x', questions: [] }, T1)).status === 404)
+
+  t.section('Late work is kept and marked')
+  {
+    const late = await createOpenExam(a, T1, { title: 'Late', time_limit: 30 })
+    const S = late.session_id, MIN = 60_000
+    const join = (student_name, student_key) => a.post(`/api/sessions/${S}/students`, { student_name, student_key })
+    const lateOf = async name => (await a.get(`/api/sessions/${S}/submissions`, T1)).body.find(s => s.student_name === name)?.late
+    const setDeadline = (name, ago) => sql(srv, 'UPDATE session_students SET deadline_at = ? WHERE session_id = ? AND student_name = ?', Date.now() - ago, S, name)
+    const key = 'late-key-'.repeat(3)
+
+    const left = (await join('Ontime', key)).body.time_left_ms
+    t.check('joining returns the time left', left > 29.9 * MIN && left <= 30 * MIN, String(left))
+    setDeadline('Ontime', -10 * MIN)
+    const again = (await join('Ontime', key)).body.time_left_ms
+    t.check('rejoining does not restart the clock', again > 9 * MIN && again <= 10 * MIN, String(again))
+    await submit(a, { session_id: S, student_name: 'Ontime', student_key: key, answers: { q1: 1 } })
+    t.check('work in time is not marked', (await lateOf('Ontime')) === null, await lateOf('Ontime'))
+
+    await join('Slow', key); setDeadline('Slow', 1.5 * MIN)
+    await submit(a, { session_id: S, student_name: 'Slow', student_key: key, answers: { q1: 1 } })
+    t.check('a slow connection is allowed for', (await lateOf('Slow')) === null, await lateOf('Slow'))
+
+    await join('Over', key); setDeadline('Over', 12.5 * MIN)
+    const over = await submit(a, { session_id: S, student_name: 'Over', student_key: key, answers: { q1: 1 } })
+    t.check('work after the time limit is kept and marked', over.status === 200 && (await lateOf('Over')) === '12 min over time', await lateOf('Over'))
+
+    const shut = await joinAs(a, S, 'Shut')
+    await joinAs(a, S, 'Quick').then(async k => {
+      await a.patch(`/api/exams/${late.id}/active`, { is_active: false }, T1)
+      await submit(a, { session_id: S, student_name: 'Quick', student_key: k, answers: {} })
+    })
+    t.check('work handed in as the exam closes is not marked', (await lateOf('Quick')) === null, await lateOf('Quick'))
+    sql(srv, 'UPDATE sessions SET ended_at = ? WHERE id = ?', Date.now() - 5.5 * MIN, S)
+    await submit(a, { session_id: S, student_name: 'Shut', student_key: shut, answers: {} })
+    t.check('work after the exam closed is kept and marked', (await lateOf('Shut')) === '5 min after the exam closed', await lateOf('Shut'))
+    const { text } = await a.get(`/api/sessions/${S}/export.csv`, T1)
+    t.check('the CSV shows it', text.includes('"Late"') && text.includes('"12 min over time"'))
+  }
+
+  t.section('The CSV does not run student answers as formulas')
+  {
+    const ex = await createOpenExam(a, T1, { questions: [SHORT('q', 'n')] })
+    const cases = { '=HYPERLINK("http://x")': '=1+1', Plus: '+cmd', At: '@SUM(1)', Minus: '-2+3', Number: '-5', Decimal: '+3.14', Word: 'a=b' }
+    for (const [student_name, q] of Object.entries(cases)) await submit(a, { session_id: ex.session_id, student_name, answers: { q } })
+    const { text } = await a.get(`/api/sessions/${ex.session_id}/export.csv`, T1)
+    t.check('no cell starts like a formula', !/(^|,)"([=@]|[+-](?!\d+([.,]\d+)?"))/m.test(text), text)
+    t.check('the answers are still readable', ['"\'=1+1"', '"\'+cmd"', '"\'@SUM(1)"', '"\'-2+3"', '"\'=HYPERLINK(""http://x"")"'].every(c => text.includes(c)), text)
+    t.check('numbers and ordinary text are untouched', ['"-5"', '"+3.14"', '"a=b"'].every(c => text.includes(c)), text)
+  }
+
+  t.section('Deleting removes the student data')
+  {
+    const rows = sid => ['submissions', 'events', 'session_students'].map(tb => sql(srv, `SELECT COUNT(*) AS n FROM ${tb} WHERE session_id = ?`, sid)[0].n)
+    const gone = await createOpenExam(a, T1, { title: 'Gone' })
+    await submit(a, { session_id: gone.session_id, student_name: 'Del', answers: { q1: 1 } })
+    const before = rows(gone.session_id)
+    await a.del(`/api/exams/${gone.id}`, T2)
+    t.check('another teacher cannot delete it', rows(gone.session_id).join() === before.join() && before.every(n => n > 0), before.join())
+    const others = rows(SID).join()
+    await a.del(`/api/exams/${gone.id}`, T1)
+    t.check('submissions, activity and names are gone', rows(gone.session_id).join() === '0,0,0', rows(gone.session_id).join())
+    t.check('the sitting is gone', sql(srv, 'SELECT * FROM sessions WHERE exam_id = ?', gone.id).length === 0)
+    t.check('other exams keep theirs', rows(SID).join() === others && !others.startsWith('0'), others)
+  }
 
   t.section('Starting without a private JWT_SECRET')
   for (const secret of [undefined, '', 'examlock-dev-secret-change-in-prod']) {

@@ -35,6 +35,14 @@ To generate a secret:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
+## Late work
+
+The server keeps each student's clock from the moment they join, so rejoining
+does not restart it. Work that arrives more than two minutes after a student's
+time ran out, or after the exam was closed, is still saved, because it may only
+have been waiting for a connection. It is marked late in the Submissions tab and
+the CSV, and the teacher decides whether it counts.
+
 ## Student names
 
 A name belongs to the first browser that joins a sitting with it. That browser
@@ -64,7 +72,7 @@ database, so the suite never touches real data.
 - `test/socket.test.mjs` covers Socket.IO access: who may join the live feed,
   what students receive, who may pause.
 - `test/safety.e2e.test.mjs` checks in the browser that no work is silently
-  lost: duplicate names, drawings across a reload, refused submissions, and the
+  lost: duplicate names, drawings, violations and pauses across a reload, refused submissions, and the
   exam builder's answer key and failed saves.
 - `test/e2e.test.mjs` drives the built app in headless Chromium. Both browser
   suites skip when Playwright is not available. To enable them either install

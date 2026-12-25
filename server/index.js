@@ -114,6 +114,8 @@ db.exec(`
     student_name TEXT NOT NULL,
     student_key TEXT NOT NULL,
     joined_at INTEGER NOT NULL,
+    deadline_at INTEGER,
+    has_connected INTEGER DEFAULT 0,
     PRIMARY KEY (session_id, student_name)
   );
 `)
@@ -128,6 +130,10 @@ try { db.exec(`ALTER TABLE teachers ADD COLUMN is_suspended INTEGER DEFAULT 0`) 
 try { db.exec(`ALTER TABLE submissions ADD COLUMN ip TEXT`) } catch (_) {}
 try { db.exec(`ALTER TABLE exams ADD COLUMN is_archived INTEGER DEFAULT 0`) } catch (_) {}
 try { db.exec(`ALTER TABLE events ADD COLUMN paste_text TEXT`) } catch (_) {}
+try { db.exec(`ALTER TABLE submissions ADD COLUMN late TEXT`) } catch (_) {}
+try { db.exec(`ALTER TABLE session_students ADD COLUMN deadline_at INTEGER`) } catch (_) {}
+try { db.exec(`ALTER TABLE session_students ADD COLUMN has_connected INTEGER DEFAULT 0`) } catch (_) {}
+db.exec(`CREATE INDEX IF NOT EXISTS events_by_student ON events (session_id, student_name)`)
 // One submission per student per session. Best effort: on a legacy database
 // that already holds duplicates the index cannot be built, and the submission
 // handler below still refuses new duplicates.
@@ -166,13 +172,31 @@ seedAdmin()
 
 const DEFAULT_SETTINGS = JSON.stringify({ navigation: 'track', copy_paste: 'track', log_keystrokes: false })
 
-const insertEvent = db.prepare(
-  'INSERT INTO events (id, session_id, student_name, type, detail, paste_text, at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-)
+// Only for a sitting that still exists: a student may still be connected when
+// the teacher deletes the exam, and that must not leave new records behind.
+const insertEvent = db.prepare(`
+  INSERT INTO events (id, session_id, student_name, type, detail, paste_text, at)
+  SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?)
+`)
 function logEvent(session_id, student_name, type, detail = null, pasteText = null) {
   const at = Date.now()
-  insertEvent.run(uuid(), session_id, student_name, type, detail, pasteText, at)
+  insertEvent.run(uuid(), session_id, student_name, type, detail, pasteText, at, session_id)
   return at
+}
+
+// What the server knows about a student from the event log. The browser's own
+// copy is lost on a reload, so these are what counts.
+const countViolations = db.prepare("SELECT COUNT(*) AS n FROM events WHERE session_id = ? AND student_name = ? AND type = 'violation'")
+const violationCount = (session_id, student_name) => countViolations.get(session_id, student_name).n
+const lastPauseEvent = db.prepare(`
+  SELECT type FROM events WHERE session_id = ? AND student_name = ? AND type IN ('paused', 'resumed')
+  ORDER BY at DESC, rowid DESC LIMIT 1
+`)
+const isPaused = (session_id, student_name) => lastPauseEvent.get(session_id, student_name)?.type === 'paused'
+
+function announceJoin(session_id, student_name, ip) {
+  const at = logEvent(session_id, student_name, 'joined', ip ? `IP ${ip}` : null)
+  io.to(teacherRoom(session_id)).emit('student_joined', { student_name, ip, joined_at: at })
 }
 
 // Server-side observation about a student that the monitor should show.
@@ -296,8 +320,18 @@ app.put('/api/exams/:id', requireAuth, (req, res) => {
   res.json({ ok: true })
 })
 
+// Deletes an exam with everything students left in it, all or nothing.
+const deleteExam = db.transaction(examId => {
+  for (const table of ['submissions', 'events', 'session_students']) {
+    db.prepare(`DELETE FROM ${table} WHERE session_id IN (SELECT id FROM sessions WHERE exam_id = ?)`).run(examId)
+  }
+  db.prepare('DELETE FROM sessions WHERE exam_id = ?').run(examId)
+  db.prepare('DELETE FROM exams WHERE id = ?').run(examId)
+})
+
 app.delete('/api/exams/:id', requireAuth, (req, res) => {
-  db.prepare('DELETE FROM exams WHERE id = ? AND teacher_id = ?').run(req.params.id, req.teacher.id)
+  const exam = db.prepare('SELECT id FROM exams WHERE id = ? AND teacher_id = ?').get(req.params.id, req.teacher.id)
+  if (exam) deleteExam(exam.id)
   res.json({ ok: true })
 })
 
@@ -388,21 +422,23 @@ app.get('/api/exams/:id/sessions', requireAuth, (req, res) => {
 
 // ── Student-facing routes (no auth) ──────────────────────────────────────────
 
+// Looks a code up. The questions come only from joining (below), which is on
+// the record under a name.
 app.get('/api/exams/code/:code', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE code = ?').get(req.params.code.toUpperCase())
   if (!exam) return res.status(404).json({ error: 'Invalid code' })
   if (!exam.is_active) return res.status(400).json({ error: 'This exam is not open yet. Wait for your teacher to open it.' })
-  res.json(studentExam(exam))
+  res.json({ title: exam.title, active_session_id: exam.active_session_id })
 })
 
 // A name belongs to one student per sitting. The first browser to join under
 // it registers a random key, and only that key can rejoin, use the live feed
 // or submit as that name. A second student with the same name is told when
 // they join, not after their work has been thrown away.
-const selectStudentKey = db.prepare('SELECT student_key FROM session_students WHERE session_id = ? AND student_name = ?')
-const holdsName = (session_id, student_name, key) => {
-  const row = selectStudentKey.get(session_id, student_name)
-  return Boolean(row) && row.student_key === key
+const selectStudent = db.prepare('SELECT * FROM session_students WHERE session_id = ? AND student_name = ?')
+const studentWithKey = (session_id, student_name, key) => {
+  const row = selectStudent.get(session_id, student_name)
+  return row && row.student_key === key ? row : null
 }
 
 app.post('/api/sessions/:id/students', (req, res) => {
@@ -413,28 +449,49 @@ app.post('/api/sessions/:id/students', (req, res) => {
   if (typeof student_key !== 'string' || student_key.length < 16 || student_key.length > 100) {
     return res.status(400).json({ error: 'student_key is required' })
   }
-  if (!db.prepare('SELECT id FROM exams WHERE active_session_id = ? AND is_active = 1').get(session_id)) {
+  const exam = db.prepare('SELECT * FROM exams WHERE active_session_id = ? AND is_active = 1').get(session_id)
+  if (!exam) {
     return res.status(400).json({ error: 'This exam is not open. Check with your teacher.' })
   }
-  const holder = selectStudentKey.get(session_id, student_name)
+  const holder = selectStudent.get(session_id, student_name)
   if (holder && holder.student_key !== student_key) {
     return res.status(409).json({ error: `Someone named “${student_name}” is already in this exam. Add your last name or initial. If that was you on another device, tell your teacher.` })
   }
   if (db.prepare('SELECT id FROM submissions WHERE session_id = ? AND student_name = ?').get(session_id, student_name)) {
     return res.status(409).json({ error: `“${student_name}” has already submitted this exam. If that was not you, tell your teacher.` })
   }
+  // The clock starts at the first join and is kept here, so neither rejoining
+  // nor clearing the browser restarts it.
+  const now = Date.now()
+  let deadline = holder?.deadline_at ?? null
   if (!holder) {
-    db.prepare('INSERT INTO session_students (session_id, student_name, student_key, joined_at) VALUES (?, ?, ?, ?)')
-      .run(session_id, student_name, student_key, Date.now())
+    if (exam.time_limit > 0) deadline = now + exam.time_limit * 60_000
+    db.prepare('INSERT INTO session_students (session_id, student_name, student_key, joined_at, deadline_at) VALUES (?, ?, ?, ?, ?)')
+      .run(session_id, student_name, student_key, now, deadline)
+    announceJoin(session_id, student_name, req.ip || null)
   }
-  res.json({ student_name })
+  // Time left rather than a time of day: the student's clock may be wrong.
+  res.json({ student_name, exam: studentExam(exam), time_left_ms: deadline === null ? null : Math.max(0, deadline - now) })
 })
+
+// Late work is kept, because it may only have been waiting for a connection,
+// but it is marked so the teacher can decide. The allowance covers slow
+// networks. Returns null for work that is on time.
+const LATE_ALLOWANCE_MS = 2 * 60_000
+function lateness(session_id, student) {
+  const now = Date.now()
+  const { ended_at } = db.prepare('SELECT ended_at FROM sessions WHERE id = ?').get(session_id) || {}
+  const past = due => (due && now > due + LATE_ALLOWANCE_MS ? Math.floor((now - due) / 60_000) : 0)
+  const overtime = past(student.deadline_at), afterClose = past(ended_at)
+  return [overtime && `${overtime} min over time`, afterClose && `${afterClose} min after the exam closed`].filter(Boolean).join(', ') || null
+}
 
 app.post('/api/submissions', (req, res) => {
   const { session_id, student_key, answers, violations } = req.body || {}
   const student_name = normalizeStudentName(req.body?.student_name)
   if (typeof session_id !== 'string' || !session_id || !student_name) return res.status(400).json({ error: 'session_id and student_name are required' })
-  if (!holdsName(session_id, student_name, student_key)) {
+  const student = studentWithKey(session_id, student_name, student_key)
+  if (!student) {
     return res.status(403).json({ error: `This device did not join the exam as “${student_name}”.` })
   }
   // First submission stands. The client retries until it gets a success, so a
@@ -447,10 +504,15 @@ app.post('/api/submissions', (req, res) => {
   }
   const id = uuid()
   const ip = req.ip || null
-  db.prepare('INSERT INTO submissions (id, session_id, student_name, answers, violations, ip) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, session_id, student_name, JSON.stringify(answers || {}), violations || 0, ip)
-  logEvent(session_id, student_name, 'submitted')
-  io.to(teacherRoom(session_id)).emit('submission', { id, student_name, violations, answers, ip, submitted_at: Date.now() })
+  // The browser may know of violations it could not send, but it can only add
+  // to what the server counted, never lower it.
+  const reported = Number.isInteger(violations) ? violations : 0
+  const total = Math.max(violationCount(session_id, student_name), reported)
+  const late = lateness(session_id, student)
+  db.prepare('INSERT INTO submissions (id, session_id, student_name, answers, violations, ip, late) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, session_id, student_name, JSON.stringify(answers || {}), total, ip, late)
+  logEvent(session_id, student_name, 'submitted', late)
+  io.to(teacherRoom(session_id)).emit('submission', { id, student_name, violations: total, answers, ip, late, submitted_at: Date.now() })
   res.json({ id })
 })
 
@@ -503,7 +565,7 @@ app.get('/api/sessions/:id/export.csv', requireAuth, requireSessionOwner, (req, 
 
   const mcQuestions = questions.filter(q => q.type === 'multiple_choice')
   const headers = [
-    'Student Name', 'IP Address', 'Submitted At',
+    'Student Name', 'IP Address', 'Submitted At', 'Late',
     `Score (MC ${mcQuestions.length} questions)`,
     'Violations', 'Copy/Paste Events', 'Brief Exits', 'Environment Flags',
     ...questions.map((q, i) => `Q${i + 1}: ${q.text.replace(/"/g, '""')}`),
@@ -526,6 +588,7 @@ app.get('/api/sessions/:id/export.csv', requireAuth, requireSessionOwner, (req, 
       s.student_name,
       s.ip || joinIp || '',
       new Date(s.submitted_at * 1000).toLocaleString(),
+      s.late || '',
       mcQuestions.length > 0 ? `${mcCorrect}/${mcQuestions.length}` : 'N/A',
       s.violations, copyPasteCount, briefExitCount, envCount,
       ...questions.map(q => {
@@ -541,7 +604,11 @@ app.get('/api/sessions/:id/export.csv', requireAuth, requireSessionOwner, (req, 
     ]
   })
 
-  const escape = v => `"${String(v ?? '').replace(/"/g, '""')}"`
+  // Students choose their names and answers, and a spreadsheet runs a cell
+  // that starts like a formula. A leading apostrophe makes it plain text.
+  // Plain numbers such as -5 are safe and stay as they are.
+  const plainText = v => (/^[=+\-@\t\r]/.test(v) && !/^[+-]?\d+([.,]\d+)?$/.test(v) ? `'${v}` : v)
+  const escape = v => `"${plainText(String(v ?? '')).replace(/"/g, '""')}"`
   const csv = [headers, ...rows].map(row => row.map(escape).join(',')).join('\n')
   res.setHeader('Content-Type', 'text/csv')
   res.setHeader('Content-Disposition', `attachment; filename="${exam.title.replace(/[^a-z0-9]/gi, '_')}_results.csv"`)
@@ -579,18 +646,8 @@ app.patch('/api/admin/teachers/:id/suspend', requireAdmin, (req, res) => {
 })
 
 app.delete('/api/admin/teachers/:id', requireAdmin, (req, res) => {
-  // Delete teacher's exams, sessions, submissions, events, then the teacher
-  const exams = db.prepare('SELECT id FROM exams WHERE teacher_id = ?').all(req.params.id)
-  for (const exam of exams) {
-    const sessions = db.prepare('SELECT id FROM sessions WHERE exam_id = ?').all(exam.id)
-    for (const s of sessions) {
-      db.prepare('DELETE FROM submissions WHERE session_id = ?').run(s.id)
-      db.prepare('DELETE FROM events WHERE session_id = ?').run(s.id)
-      db.prepare('DELETE FROM session_students WHERE session_id = ?').run(s.id)
-    }
-    db.prepare('DELETE FROM sessions WHERE exam_id = ?').run(exam.id)
-  }
-  db.prepare('DELETE FROM exams WHERE teacher_id = ?').run(req.params.id)
+  // Every exam with its student data, then the teacher.
+  for (const exam of db.prepare('SELECT id FROM exams WHERE teacher_id = ?').all(req.params.id)) deleteExam(exam.id)
   db.prepare('DELETE FROM teachers WHERE id = ? AND is_admin = 0').run(req.params.id)
   res.json({ ok: true })
 })
@@ -639,6 +696,13 @@ io.on('connection', (socket) => {
     socket.join(teacherRoom(session_id))
   })
 
+  // Tells the student's browser what the server has on record, so a reload
+  // resets neither the violation count nor a teacher's pause.
+  function sendState() {
+    const { session_id, student_name } = socket.data
+    socket.emit('student_state', { violations: violationCount(session_id, student_name), paused: isPaused(session_id, student_name) })
+  }
+
   // Students identify themselves in the connection handshake, so the identity
   // is fixed before any event arrives (including events buffered while
   // offline) and nothing in an event payload can name another student.
@@ -649,24 +713,30 @@ io.on('connection', (socket) => {
     if (auth.role !== 'student') return
     const session_id = String(auth.session_id || '')
     const student_name = normalizeStudentName(auth.student_name)
-    if (holdsName(session_id, student_name, auth.student_key)) {
-      socket.join(studentRoom(session_id))
-      socket.data.session_id = session_id
-      socket.data.student_name = student_name
-      const ip = socketIp(socket)
-      logEvent(session_id, student_name, 'joined', ip ? `IP ${ip}` : null)
-      io.to(teacherRoom(session_id)).emit('student_joined', { id: socket.id, student_name, ip, joined_at: Date.now() })
-    }
+    const row = studentWithKey(session_id, student_name, auth.student_key)
+    if (!row) return
+    socket.join(studentRoom(session_id))
+    socket.data.session_id = session_id
+    socket.data.student_name = student_name
+    // The first connection belongs to the join already on record; later ones
+    // are the student coming back.
+    if (row.has_connected) announceJoin(session_id, student_name, socketIp(socket))
+    else db.prepare('UPDATE session_students SET has_connected = 1 WHERE session_id = ? AND student_name = ?').run(session_id, student_name)
+    sendState()
   })
   // The identity the handshake established, or null for a socket that is not
   // a joined student. Student events are dropped without it.
   const student = () => (socket.data.session_id && socket.data.student_name ? socket.data : null)
 
-  on('violation', ({ count, reason }) => {
+  on('violation', ({ reason }) => {
     const s = student(); if (!s) return
     const why = String(reason || 'switched away from exam')
+    const count = violationCount(s.session_id, s.student_name) + 1
     logEvent(s.session_id, s.student_name, 'violation', `#${count} – ${why}`)
     io.to(teacherRoom(s.session_id)).emit('student_violation', { student_name: s.student_name, count, reason: why, at: Date.now() })
+    // One sent while offline can arrive after the answers did.
+    db.prepare('UPDATE submissions SET violations = MAX(violations, ?) WHERE session_id = ? AND student_name = ?').run(count, s.session_id, s.student_name)
+    sendState()
   })
 
   // Something about the student's setup worth a look: a small window beside

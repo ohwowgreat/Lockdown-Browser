@@ -265,7 +265,7 @@ export default function TeacherExamBuilder() {
             <div className={`${styles.restrictionRow}`} style={{ borderBottom: 'none' }}>
               <div className={styles.restrictionText}>
                 <span className={styles.restrictionLabel}>Keystroke logging</span>
-                <span className={styles.restrictionDesc}>Record all keys pressed during the exam</span>
+                <span className={styles.restrictionDesc}>Record all keys pressed during the exam. Students see a notice when this is on.</span>
               </div>
               <div
                 className={`${styles.toggle} ${settings.log_keystrokes ? styles.toggleOn : ''}`}

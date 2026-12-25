@@ -16,7 +16,7 @@ function logLine(e) {
     case 'note': return [`${name} ${e.detail}`, 'note']
     case 'brief_exit': return [`${name} briefly left the exam (${e.detail})`, 'note']
     case 'env': return [`${name}: ${e.detail}`, 'env']
-    case 'submitted': return [`${name} submitted`, 'ok']
+    case 'submitted': return [`${name} submitted${e.detail ? ` (late: ${e.detail})` : ''}`, 'ok']
     case 'paused': return [`${name} paused (break)`, 'info']
     case 'resumed': return [`${name} resumed`, 'info']
     case 'keystrokes': {
@@ -169,14 +169,14 @@ export function useExamMonitor({ exam, sessionParam }) {
       addLog(`${student_name} typed: ${preview}`, 'keystroke')
       appendEvent(student_name, 'keystrokes', keys.map(k => k.key).join(', '), at)
     })
-    socket.on('submission', ({ student_name, violations, answers, ip, submitted_at }) => {
+    socket.on('submission', ({ student_name, violations, answers, ip, late, submitted_at }) => {
       loadSessions()
       setStudents(s => s.map(x => x.name === student_name ? { ...x, submitted: true, ip: x.ip || ip || null } : x))
       setSubmissions(prev => prev.find(p => p.student_name === student_name)
         ? prev
-        : [...prev, { student_name, violations, answers: answers || {}, ip, submitted_at }])
-      addLog(`${student_name} submitted`, 'ok')
-      appendEvent(student_name, 'submitted', null, submitted_at)
+        : [...prev, { student_name, violations, answers: answers || {}, ip, late, submitted_at }])
+      addLog(`${student_name} submitted${late ? ` (late: ${late})` : ''}`, 'ok')
+      appendEvent(student_name, 'submitted', late, submitted_at)
     })
 
     return () => { socket.disconnect(); socketRef.current = null }
