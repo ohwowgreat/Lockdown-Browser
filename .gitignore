@@ -2,6 +2,9 @@ node_modules/
 dist/
 # Student data and exam files
 server/examlock.db*
+server/backups/
+server/restore.db*
+server/before-restore-*
 uploads/
 .env
 .DS_Store

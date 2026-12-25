@@ -16,6 +16,7 @@
     "test": "node test/run.mjs",
     "test:http": "node test/http.test.mjs",
     "test:socket": "node test/socket.test.mjs",
+    "test:backup": "node test/backup.test.mjs",
     "test:e2e": "node test/e2e.test.mjs",
     "test:safety": "node test/safety.e2e.test.mjs"
   },
@@ -35,6 +36,7 @@
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3",
     "uuid": "^14.0.0",
-    "vite": "^8.0.14"
+    "vite": "^8.0.14",
+    "yazl": "^3.3.1"
   }
 }

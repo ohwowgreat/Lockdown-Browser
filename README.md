@@ -61,6 +61,39 @@ a disconnected student the teacher can:
 - **Hand in saved answers**: submits what was saved, for a student who cannot
   come back. If the student submits after all, their own submission replaces it.
 
+## Backups
+
+Every night, around 10:00 UTC, the server saves a compressed copy of the
+database in a `backups/` folder beside it and keeps the last 7. It keeps fewer
+when they would take more than a quarter of the disk, and makes none when the
+disk is nearly full, because students' answers need the space.
+
+Those copies are on the same disk as the database. To be safe if the disk is
+lost, sign in as the superadmin now and then, above all after exams, and use
+**Download full backup**. The zip holds the database, all uploaded files and
+the restore steps. It contains student names and answers, so keep it private.
+
+To restore, outside exam time:
+
+1. Take `examlock.db` from the zip, or download a nightly copy from the admin
+   page.
+2. Copy it into the folder of the current database under the name `restore.db`.
+   With Railway's command line tool, when the database is at the top of the
+   volume:
+
+   ```bash
+   railway volume files upload ./examlock.db /restore.db
+   ```
+
+3. If question images or PDFs are missing too, copy the zip's `uploads/` files
+   into `UPLOADS_PATH`.
+4. Restart the server. It checks `restore.db`, swaps it in, and logs "Restored
+   the database from restore.db". A damaged file is refused and the current
+   database stays in use.
+
+The replaced database is kept beside it as `before-restore-<time>.db`. Delete it
+once you no longer need it.
+
 ## Locked-down devices
 
 ExamLock can see what happens in its own tab, not what floats above the
@@ -84,6 +117,8 @@ database, so the suite never touches real data.
   CSV export.
 - `test/socket.test.mjs` covers Socket.IO access: who may join the live feed,
   what students receive, who may pause.
+- `test/backup.test.mjs` covers backups: nightly copies, the space limit, the
+  full download, and restoring from it.
 - `test/safety.e2e.test.mjs` checks in the browser that no work is silently
   lost: autosave and moving to a new device, duplicate names, drawings,
   violations and pauses across a reload, refused submissions, and the

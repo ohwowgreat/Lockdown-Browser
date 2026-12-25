@@ -1,0 +1,10 @@
+.section { margin-top: 2rem; }
+.card { padding: 1rem 1.25rem; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.row > div { flex: 1 1 20rem; }
+.title { font-size: 0.9375rem; font-weight: 600; }
+.note { font-size: 0.8125rem; color: var(--muted); margin: 0.25rem 0 0; }
+.error { font-size: 0.875rem; color: var(--danger); margin: 0.75rem 0 0; }
+.nightly { margin-top: 0.875rem; padding-top: 0.875rem; border-top: 1px solid var(--border); font-size: 0.875rem; }
+.nightly summary { cursor: pointer; }
+.copy { display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; }

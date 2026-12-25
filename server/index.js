@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs'
 import multer from 'multer'
 import fs from 'fs'
 import { signToken, configureAuth, teacherFromToken, requireAuth, requireAdmin } from './auth.js'
+import { applyRestore, setupBackups } from './backup.js'
 import { limitPasteText } from '../shared/pasteText.js'
 import { normalizeStudentName } from '../shared/studentName.js'
 
@@ -66,6 +67,7 @@ app.use('/uploads', express.static(uploadsDir))
 
 // --- DB ---
 const dbPath = process.env.DB_PATH || path.join(__dirname, 'examlock.db')
+applyRestore(dbPath)
 const db = new Database(dbPath)
 db.exec(`
   CREATE TABLE IF NOT EXISTS teachers (
@@ -782,6 +784,8 @@ app.get('/api/admin/teachers/:id/exams', requireAdmin, (req, res) => {
   `).all(req.params.id)
   res.json(exams.map(e => ({ ...e, questions: JSON.parse(e.questions), settings: JSON.parse(e.settings || '{}') })))
 })
+
+setupBackups({ app, db, dbPath, uploadsDir, requireAdmin })
 
 // ── Socket.IO ─────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import Backups from '../components/Backups'
 import styles from './AdminDashboard.module.css'
 
 function StatCard({ label, value }) {
@@ -75,6 +76,8 @@ export default function AdminDashboard() {
             <StatCard label="Submissions" value={stats.submissions} />
           </div>
         )}
+
+        <Backups authHeaders={authHeaders} />
 
         <section style={{ marginTop: '2rem' }}>
           <h2>Registered Teachers ({teachers.length})</h2>

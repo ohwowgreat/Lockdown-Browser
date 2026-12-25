@@ -4,7 +4,7 @@
 // across a reload, sittings, and the quick actions.
 // Skips cleanly when Playwright is not available.
 import fs from 'node:fs'
-import { startServer, checker, api, registerTeacher, createOpenExam, submit, loadPlaywright, ensureBuild, MC, SHORT } from './lib.mjs'
+import { startServer, checker, api, registerTeacher, loginAdmin, createOpenExam, submit, loadPlaywright, ensureBuild, MC, SHORT } from './lib.mjs'
 
 const pw = loadPlaywright()
 if (!pw) {
@@ -13,7 +13,7 @@ if (!pw) {
 }
 ensureBuild()
 
-const srv = await startServer()
+const srv = await startServer({ admin: true })
 const a = api(srv.base)
 const t = checker()
 const B = srv.base
@@ -289,6 +289,18 @@ try {
   await submit(a, { student_key: await studentKey(), session_id: off.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
   const { body: offEvents } = await a.get(`/api/sessions/${off.session_id}/events`, token)
   t.check('Off mode records no paste event', offEvents.every(event => event.type !== 'note' && event.paste_text === null))
+
+  t.section('Admin downloads a backup')
+  const admin = await (await browser.newContext()).newPage()
+  await admin.addInitScript(tok => localStorage.setItem('token', tok), await loginAdmin(a))
+  await admin.goto(`${B}/admin`)
+  t.check('the page shows the last nightly copy', await visible(admin.getByText(/Last nightly copy: .* \(1 kept\)/)))
+  const backupButton = admin.getByRole('button', { name: 'Download full backup' })
+  const [backup] = await Promise.all([admin.waitForEvent('download'), backupButton.click()])
+  t.check('the full backup downloads as a zip', /^examlock-backup-.*\.zip$/.test(backup.suggestedFilename()) && fs.readFileSync(await backup.path()).subarray(0, 2).toString() === 'PK')
+  await admin.route('**/api/admin/backup', route => route.abort())
+  await backupButton.click()
+  t.check('a failed download says so', await visible(admin.getByText('The download did not finish. Try again.')))
 } finally {
   await browser.close()
   await srv.stop()
