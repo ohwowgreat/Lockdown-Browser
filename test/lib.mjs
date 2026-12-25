@@ -29,9 +29,9 @@ function freePort() {
 // Resolves once the API answers. `stop()` kills it and removes the scratch dir.
 export const ADMIN = { email: 'admin@test.local', password: 'admin-pw' }
 
-export async function startServer({ admin = false } = {}) {
+// `dir` starts on the data another server left behind with `stop({ keep: true })`.
+export async function startServer({ admin = false, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'examlock-test-')) } = {}) {
   const port = await freePort()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'examlock-test-'))
   const child = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
     env: {
@@ -62,12 +62,12 @@ export async function startServer({ admin = false } = {}) {
     base,
     dir,
     log: () => output,
-    async stop() {
+    async stop({ keep = false } = {}) {
       if (child.exitCode === null) {
         child.kill()
         await new Promise(r => child.once('exit', r))
       }
-      fs.rmSync(dir, { recursive: true, force: true })
+      if (!keep) fs.rmSync(dir, { recursive: true, force: true })
     },
   }
 }

@@ -142,6 +142,40 @@ try {
     t.check('other exams keep theirs', rows(SID).join() === others && !others.startsWith('0'), others)
   }
 
+  t.section('One-time cleanup of data left by exams deleted earlier')
+  {
+    let s = await startServer(), b = api(s.base)
+    const { dir } = s
+    const restart = async () => { await s.stop({ keep: true }); s = await startServer({ dir }); b = api(s.base) }
+    try {
+      const tok = await registerTeacher(b, 'c@x.com')
+      const kept = await createOpenExam(b, tok, { title: 'Kept' })
+      await submit(b, { session_id: kept.session_id, student_name: 'Old sitting', answers: { q1: 1 } })
+      await b.patch(`/api/exams/${kept.id}/active`, { is_active: false }, tok)
+      const { body: { session_id: second } } = await b.patch(`/api/exams/${kept.id}/active`, { is_active: true }, tok)
+      await submit(b, { session_id: second, student_name: 'New sitting', answers: { q1: 1 } })
+      // Deletes the way the old version did: only the exam row.
+      const oldDelete = async title => {
+        const ex = await createOpenExam(b, tok, { title })
+        await submit(b, { session_id: ex.session_id, student_name: 'Left behind', answers: { q1: 1 } })
+        sql(s, 'DELETE FROM exams WHERE id = ?', ex.id)
+        return ex.session_id
+      }
+      const count = sid => [...['submissions', 'events', 'session_students'].map(tb => sql(s, `SELECT COUNT(*) AS n FROM ${tb} WHERE session_id = ?`, sid)[0].n), sql(s, 'SELECT COUNT(*) AS n FROM sessions WHERE id = ?', sid)[0].n].join()
+      const orphan = await oldDelete('Orphan')
+      const [keptBefore, secondBefore] = [count(kept.session_id), count(second)]
+      t.check('the old way of deleting left data', count(orphan) === '1,2,1,1', count(orphan))
+      sql(s, 'DELETE FROM _migrations')   // as in a database from before the cleanup
+      await restart()
+      t.check('the next start removes it', count(orphan) === '0,0,0,0', count(orphan))
+      t.check('past and current sittings of existing exams are untouched', count(kept.session_id) === keptBefore && count(second) === secondBefore && keptBefore === '1,2,1,1', `${count(kept.session_id)} ${count(second)}`)
+      t.check('the log says what was removed, without names', /Removed data left by deleted exams: 1 sittings, 1 submissions, 2 activity records, 1 names/.test(s.log()) && !s.log().includes('Left behind'), s.log())
+      const later = await oldDelete('Later')
+      await restart()
+      t.check('it runs only once', count(later) === '1,2,1,1' && !s.log().includes('Removed'), count(later))
+    } finally { await s.stop() }
+  }
+
   t.section('Starting without a private JWT_SECRET')
   for (const secret of [undefined, '', 'examlock-dev-secret-change-in-prod']) {
     const env = { ...process.env, PORT: '0', DB_PATH: ':memory:', UPLOADS_PATH: `${srv.dir}/uploads`, JWT_SECRET: secret }

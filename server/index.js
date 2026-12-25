@@ -139,6 +139,25 @@ db.exec(`CREATE INDEX IF NOT EXISTS events_by_student ON events (session_id, stu
 // handler below still refuses new duplicates.
 try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS submissions_one_per_student ON submissions (session_id, student_name)`) } catch (_) {}
 
+// One-time cleanup (migration 1). Deleting an exam used to leave its sittings
+// and everything students did in them behind, out of reach but still stored.
+// Removes only records whose exam no longer exists. Runs once per database;
+// deleteExam below leaves nothing behind.
+db.transaction(() => {
+  if (db.prepare('SELECT id FROM _migrations WHERE id = 1').get()) return
+  const kept = `SELECT id FROM sessions WHERE exam_id IN (SELECT id FROM exams)
+    UNION SELECT active_session_id FROM exams WHERE active_session_id IS NOT NULL`
+  const removed = {}
+  for (const table of ['submissions', 'events', 'session_students']) {
+    removed[table] = db.prepare(`DELETE FROM ${table} WHERE session_id NOT IN (${kept})`).run().changes
+  }
+  removed.sessions = db.prepare(`DELETE FROM sessions WHERE id NOT IN (${kept})`).run().changes
+  db.prepare('INSERT INTO _migrations (id) VALUES (1)').run()
+  if (Object.values(removed).some(Boolean)) {
+    console.log(`Removed data left by deleted exams: ${removed.sessions} sittings, ${removed.submissions} submissions, ${removed.events} activity records, ${removed.session_students} names`)
+  }
+})()
+
 // Let auth refuse tokens for teachers who were suspended or deleted after login.
 const selectTeacherStatus = db.prepare('SELECT is_suspended FROM teachers WHERE id = ?')
 configureAuth({
