@@ -135,6 +135,12 @@ and single-app options per platform, what each one buys, what to allow through
 URL filters (the Desmos calculators load from `www.desmos.com`), and when a
 native client would be worth building.
 
+## Changelog
+
+The page at `/changelog` lists improvements for teachers and students. It is
+linked at the bottom left of the home page and the teacher dashboard. To add an
+entry, put it at the top of `src/changelog.js`.
+
 ## Tests
 
 ```bash

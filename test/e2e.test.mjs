@@ -60,6 +60,22 @@ try {
   t.check('overview shows join card', await visible(dash.getByText('Students join with')))
   t.check('overview tab selected by default', (await tabBtn(/^Overview/).getAttribute('aria-selected')) === 'true')
 
+  t.section('Changelog')
+  await dash.getByRole('link', { name: 'Changelog' }).click()
+  t.check('the dashboard links to the changelog', await visible(dash.getByRole('heading', { level: 1, name: 'Changelog' })))
+  await dash.getByRole('link', { name: /Back to dashboard/ }).click()
+  t.check('a teacher goes back to the dashboard', await dash.waitForURL(/\/teacher(\/exam\/.*)?$/).then(() => true, () => false))
+  {
+    const visitor = await (await browser.newContext()).newPage()
+    await visitor.goto(B + '/')
+    await visitor.getByRole('link', { name: 'Changelog' }).click()
+    t.check('the home page links to it without signing in', await visible(visitor.getByRole('heading', { level: 1, name: 'Changelog' })))
+    await visitor.getByRole('link', { name: /Back to home/ }).click()
+    t.check('a visitor goes back to the home page', await visible(visitor.getByText('Join an exam session')))
+    await visitor.context().close()
+  }
+  await dash.goto(`${B}/teacher/exam/${id}`)
+
   t.section('Submissions tab: CSV export')
   await tabBtn(/^Submissions/).click()
   const exportBtn = dash.getByRole('button', { name: /Export CSV/ })
