@@ -182,7 +182,10 @@ export function useLockdown({ sessionId, studentName, studentKey, enabled = true
       flushKeystrokes()
       socket.off('pause_state', onPauseState)
       socket.off('student_state', onStudentState)
-      socket.disconnect()
+      // Not socket.disconnect(): that tells the server goodbye, and it drops
+      // events that arrive in the same moment, such as the keystrokes above.
+      socket.io.reconnection(false)
+      socket.io.engine.close()
     }
   }, [enabled, sessionId, flushKeystrokes, cancelAway, requestFullscreen])
 

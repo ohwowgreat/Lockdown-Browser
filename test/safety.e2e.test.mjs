@@ -276,6 +276,24 @@ try {
     await p.reload()
     t.check('an exam that fails to load cannot be overwritten', await visible(p.getByText(/could not be loaded/)) && await save.isDisabled())
   }
+
+  t.section('The last keystrokes before submitting')
+  {
+    // Whether they were lost came down to timing, so several students try.
+    const ex = await createOpenExam(a, token, { questions: [SHORT('q', 'Why?')], settings: { navigation: 'off', copy_paste: 'off', log_keystrokes: true } })
+    const names = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6']
+    await Promise.all(names.map(async name => {
+      const p = await newStudent()
+      await join(p, ex.code, name)
+      await p.getByPlaceholder('Your answer...').pressSequentially('zq')
+      await p.getByRole('button', { name: /Submit Exam/ }).click()
+      await p.waitForURL(/\/student\/done/, { timeout: 10000 })
+    }))
+    const count = (type, extra = '') => sql(srv, `SELECT COUNT(DISTINCT student_name) AS n FROM events WHERE session_id = ? AND type = ? ${extra}`, ex.session_id, type)[0].n
+    for (let i = 0; i < 50 && count('disconnected') < names.length; i++) await new Promise(r => setTimeout(r, 100))
+    t.check('every student is seen leaving, once', count('disconnected') === names.length && sql(srv, "SELECT COUNT(*) AS n FROM events WHERE session_id = ? AND type = 'joined'", ex.session_id)[0].n === names.length)
+    t.check('and their last keystrokes are kept', count('keystrokes', "AND detail LIKE '%z, q%'") === names.length, `${count('keystrokes')} of ${names.length}`)
+  }
 } finally {
   await browser.close()
   await srv.stop()
