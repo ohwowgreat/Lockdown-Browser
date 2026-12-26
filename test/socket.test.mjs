@@ -20,6 +20,14 @@ function sock(label, opts = {}) {
   sockets.push(s)
   return s
 }
+// Ends a connection the way a reloaded or closed page does. `disconnect()`
+// also says goodbye first, and Socket.IO drops messages that reach a busy
+// server in the same batch as that.
+function leavePage(s) {
+  s.io.reconnection(false)
+  s.io.engine.close()
+}
+const until = async (fn, ms = 5000) => { for (const end = Date.now() + ms; !fn() && Date.now() < end;) await sleep(20) }
 const connected = s => new Promise(r => (s.connected ? r() : s.once('connect', r)))
 
 try {
@@ -88,7 +96,7 @@ try {
   t.check('the violation number is the server\'s, not the browser\'s', owner.got('student_violation')[0]?.payload?.count === 1)
   t.check('a submission cannot lower the violation count', owner.got('submission')[0]?.payload?.violations === 1)
   const seenBefore = owner.received.length
-  ada.disconnect()
+  leavePage(ada)
   await sleep(200)
   const ada2 = sock('Ada after a reload', asStudent(SID, 'Ada', adaKey))
   await connected(ada2)
@@ -99,11 +107,11 @@ try {
   ada2.emit('violation', { reason: 'one' })
   ada2.emit('violation', { reason: 'two' })
   await sleep(200)
-  ada2.disconnect()
+  leavePage(ada2)
   const ada3 = sock('Ada after another reload', asStudent(SID, 'Ada', adaKey))
   await connected(ada3)
   ada3.emit('violation', { count: 1, reason: 'three' })
-  await sleep(300)
+  await until(() => ada3.got('student_state').length === 2)
   t.check('Ada is told she has 2 violations and no pause', ada3.got('student_state')[0]?.payload?.violations === 2 && ada3.got('student_state')[0].payload.paused === false, JSON.stringify(ada3.received))
   t.check('the next one is number 3', owner.got('student_violation').at(-1)?.payload?.count === 3)
   // The checks below are about the first part of the test.
