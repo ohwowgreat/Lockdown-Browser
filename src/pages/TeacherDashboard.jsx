@@ -200,6 +200,7 @@ export default function TeacherDashboard() {
             {showArchived
               ? <button className={styles.linkBtn} onClick={() => setShowArchived(false)}>Back to current exams</button>
               : <span>{plural(archivedCount, 'archived exam')} · <button className={styles.linkBtn} onClick={() => setShowArchived(true)} disabled={!archivedCount}>Show</button></span>}
+            <Link className={styles.changelog} to="/changelog">Changelog</Link>
           </div>
         </aside>
 

@@ -2,6 +2,7 @@ import React from 'react'
 import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import Landing from './pages/Landing'
+import Changelog from './pages/Changelog'
 import TeacherLogin from './pages/TeacherLogin'
 import TeacherDashboard from './pages/TeacherDashboard'
 import TeacherExamBuilder from './pages/TeacherExamBuilder'
@@ -41,6 +42,7 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/changelog" element={<Changelog />} />
         <Route path="/teacher/login" element={<TeacherLogin />} />
         <Route path="/teacher/invite" element={<TeacherLogin key="invite" link="invite" />} />
         <Route path="/teacher/reset" element={<TeacherLogin key="reset" link="reset" />} />

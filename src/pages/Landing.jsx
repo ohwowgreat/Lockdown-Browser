@@ -1,5 +1,5 @@
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import styles from './Landing.module.css'
 
 export default function Landing() {
@@ -20,6 +20,7 @@ export default function Landing() {
           <span>Join an exam session</span>
         </button>
       </div>
+      <Link className={styles.changelog} to="/changelog">Changelog</Link>
     </div>
   )
 }
