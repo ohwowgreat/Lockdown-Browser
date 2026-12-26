@@ -27,6 +27,9 @@ function leavePage(s) {
   s.io.reconnection(false)
   s.io.engine.close()
 }
+// The server writes to disk before it answers, which can stall on a busy
+// machine, so wait for the answer itself. A fixed sleep is only for checking
+// that nothing happens.
 const until = async (fn, ms = 5000) => { for (const end = Date.now() + ms; !fn() && Date.now() < end;) await sleep(20) }
 const connected = s => new Promise(r => (s.connected ? r() : s.once('connect', r)))
 
@@ -64,6 +67,7 @@ try {
   const legacy = sock('legacy student_join emitter')
   await Promise.all([ada, bob, ghost, legacy].map(connected))
   legacy.emit('student_join', { session_id: SID, student_name: 'Legacy' })
+  await until(() => owner.got('student_joined').length === 2)
   await sleep(300)
 
   // Bob's events. The payload names Ada on purpose: the server must ignore it.
@@ -79,6 +83,7 @@ try {
   noTok.emit('violation', { session_id: SID, student_name: 'Ada', count: 9 })
   legacy.emit('violation', { session_id: SID, student_name: 'Legacy', count: 9 })
   await submit(a, { session_id: SID, student_name: 'Bob', student_key: bobKey, answers: { q1: 1 }, violations: 0 })
+  await until(() => owner.got('student_keystrokes').length && owner.got('submission').length)
   await sleep(300)
 
   // Unauthorized pause attempts, then the owner's real one.
@@ -88,25 +93,25 @@ try {
   await sleep(300)
   const pausesBeforeOwner = ada.got('pause_state').length
   owner.emit('set_pause', { session_id: SID, student_name: 'Ada', paused: true })
-  await sleep(300)
+  await until(() => owner.got('pause_state').length && ada.got('pause_state').length)
   bob.disconnect()
-  await sleep(300)
+  await until(() => owner.got('student_left').length)
 
   t.section('A reload resets nothing')
   t.check('the violation number is the server\'s, not the browser\'s', owner.got('student_violation')[0]?.payload?.count === 1)
   t.check('a submission cannot lower the violation count', owner.got('submission')[0]?.payload?.violations === 1)
   const seenBefore = owner.received.length
   leavePage(ada)
-  await sleep(200)
+  await until(() => owner.received.length > seenBefore)
   const ada2 = sock('Ada after a reload', asStudent(SID, 'Ada', adaKey))
   await connected(ada2)
-  await sleep(200)
+  await until(() => ada2.got('student_state').length && owner.received.length > seenBefore + 1)
   t.check('Ada is still paused', ada2.got('student_state')[0]?.payload?.paused === true, JSON.stringify(ada2.received))
   t.check('the monitor sees her leave and come back', owner.received.slice(seenBefore).map(r => r.ev).join() === 'student_left,student_joined', owner.received.slice(seenBefore).map(r => r.ev).join())
   owner.emit('set_pause', { session_id: SID, student_name: 'Ada', paused: false })
   ada2.emit('violation', { reason: 'one' })
   ada2.emit('violation', { reason: 'two' })
-  await sleep(200)
+  await until(() => ada2.got('student_state').length === 3)
   leavePage(ada2)
   const ada3 = sock('Ada after another reload', asStudent(SID, 'Ada', adaKey))
   await connected(ada3)
@@ -207,7 +212,7 @@ try {
   const late = sock('owner after suspension')
   await connected(late)
   late.emit('join_session', { session_id: SID, token: T1 })
-  await sleep(300)
+  await until(() => late.got('join_denied').length)
   t.check('suspended owner is denied', late.got('join_denied').length === 1)
 } finally {
   sockets.forEach(s => s.disconnect())
