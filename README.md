@@ -65,6 +65,17 @@ time ran out, or after the exam was closed, is still saved, because it may only
 have been waiting for a connection. It is marked late in the Submissions tab and
 the CSV, and the teacher decides whether it counts.
 
+## Grading
+
+Each question has its own number of points, set in the exam builder (1 unless
+changed). Multiple choice is graded automatically and an empty answer counts as
+0. Written answers and drawings are graded in the Submissions tab: open a
+student, enter the points, and press Enter to save and move on. The total and
+the CSV's Total Points column appear once everything is graded.
+
+If a question's points change later, answers already graded by hand are asked
+for again. Students do not see points or scores.
+
 ## Student names
 
 A name belongs to the first browser that joins a sitting with it. That browser
@@ -147,8 +158,10 @@ database, so the suite never touches real data.
   lost: autosave and moving to a new device, duplicate names, drawings,
   violations and pauses across a reload, refused submissions, and the
   exam builder's answer key and failed saves.
-- `test/e2e.test.mjs` drives the built app in headless Chromium. Both browser
-  suites skip when Playwright is not available. To enable them either install
+- `test/grading.e2e.test.mjs` covers scoring, saving points, the CSV totals, and
+  grading a class in the browser.
+- `test/e2e.test.mjs` drives the built app in headless Chromium. The browser
+  tests skip when Playwright is not available. To enable them either install
   Playwright as a dev dependency and its Chromium build:
 
   ```bash

@@ -12,6 +12,7 @@ import { seedAdmin, setupAccounts } from './accounts.js'
 import { applyRestore, setupBackups } from './backup.js'
 import { limitPasteText } from '../shared/pasteText.js'
 import { normalizeStudentName } from '../shared/studentName.js'
+import { gradeAnswer, parsePoints, questionPoints, scoreSubmission } from '../shared/grading.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
@@ -157,6 +158,8 @@ try { db.exec(`ALTER TABLE session_students ADD COLUMN draft TEXT`) } catch (_) 
 try { db.exec(`ALTER TABLE session_students ADD COLUMN draft_at INTEGER`) } catch (_) {}
 try { db.exec(`ALTER TABLE session_students ADD COLUMN released INTEGER DEFAULT 0`) } catch (_) {}
 try { db.exec(`ALTER TABLE submissions ADD COLUMN from_draft INTEGER DEFAULT 0`) } catch (_) {}
+// Points the teacher gave: {question id: {points, max}}, see shared/grading.js.
+try { db.exec(`ALTER TABLE submissions ADD COLUMN grades TEXT`) } catch (_) {}
 db.exec(`CREATE INDEX IF NOT EXISTS events_by_student ON events (session_id, student_name)`)
 // One submission per student per session. Best effort: on a legacy database
 // that already holds duplicates the index cannot be built, and the submission
@@ -534,14 +537,18 @@ function lateness(session_id, student, at = Date.now()) {
 // Stores a student's answers as their submission and tells the monitor. One
 // the teacher handed in from saved answers gives way to the student's own.
 function storeSubmission({ session_id, student_name, answers, violations, ip, late, from_draft }) {
-  const id = selectSubmission.get(session_id, student_name)?.id || uuid()
+  const previous = selectSubmission.get(session_id, student_name)
+  const id = previous?.id || uuid()
+  // Points already given stay with the answers that did not change.
+  const before = JSON.parse(previous?.answers || '{}')
+  const grades = Object.fromEntries(Object.entries(JSON.parse(previous?.grades || '{}')).filter(([q]) => before[q] === answers[q]))
   db.transaction(() => {
     db.prepare('DELETE FROM submissions WHERE id = ?').run(id)
-    db.prepare('INSERT INTO submissions (id, session_id, student_name, answers, violations, ip, late, from_draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, session_id, student_name, JSON.stringify(answers), violations, ip, late, from_draft)
+    db.prepare('INSERT INTO submissions (id, session_id, student_name, answers, violations, ip, late, from_draft, grades) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, session_id, student_name, JSON.stringify(answers), violations, ip, late, from_draft, JSON.stringify(grades))
     if (!from_draft) db.prepare('UPDATE session_students SET draft = NULL, draft_at = NULL, released = 0 WHERE session_id = ? AND student_name = ?').run(session_id, student_name)
   })()
-  io.to(teacherRoom(session_id)).emit('submission', { id, student_name, violations, answers, ip, late, from_draft, submitted_at: Date.now() })
+  io.to(teacherRoom(session_id)).emit('submission', { id, student_name, violations, answers, ip, late, from_draft, grades, submitted_at: Date.now() })
   return id
 }
 
@@ -597,7 +604,29 @@ app.get('/api/sessions/:id', requireAuth, requireSessionOwner, (req, res) => {
 
 app.get('/api/sessions/:id/submissions', requireAuth, requireSessionOwner, (req, res) => {
   const subs = db.prepare('SELECT * FROM submissions WHERE session_id = ? ORDER BY submitted_at DESC').all(req.params.id)
-  res.json(subs.map(s => ({ ...s, answers: JSON.parse(s.answers) })))
+  res.json(subs.map(s => ({ ...s, answers: JSON.parse(s.answers), grades: JSON.parse(s.grades || '{}') })))
+})
+
+// Gives one written answer or drawing its points; null takes them back.
+app.put('/api/sessions/:id/submissions/:submission/grade', requireAuth, requireSessionOwner, (req, res) => {
+  const { question_id, points, from_draft } = req.body || {}
+  const sub = db.prepare('SELECT * FROM submissions WHERE id = ? AND session_id = ?').get(req.params.submission, req.params.id)
+  if (!sub) return res.status(404).json({ error: 'This submission no longer exists' })
+  const { questions } = db.prepare('SELECT questions FROM exams WHERE id = ?').get(req.examSession.exam_id)
+  const question = JSON.parse(questions).find(q => q.id === question_id)
+  if (!question || question.type === 'multiple_choice') return res.status(400).json({ error: 'This question cannot be graded by hand' })
+  // The teacher was looking at answers they had handed in for the student,
+  // and the student's own have replaced them since.
+  if (Boolean(from_draft) !== Boolean(sub.from_draft)) return res.status(409).json({ error: 'The student has now submitted their own answers. Check them before grading.' })
+  const max = questionPoints(question)
+  const given = points === null ? null : parsePoints(points, max)
+  if (points !== null && given === null) return res.status(400).json({ error: `Enter 0 to ${max}` })
+  const grades = JSON.parse(sub.grades || '{}')
+  if (given === null) delete grades[question.id]
+  else grades[question.id] = { points: given, max }
+  db.prepare('UPDATE submissions SET grades = ? WHERE id = ?').run(JSON.stringify(grades), sub.id)
+  io.to(teacherRoom(req.params.id)).emit('graded', { id: sub.id, grades })
+  res.json({ grades })
 })
 
 // Who is in the sitting right now, as the server sees it.
@@ -658,13 +687,25 @@ app.get('/api/sessions/:id/export.csv', requireAuth, requireSessionOwner, (req, 
   const headers = [
     'Student Name', 'IP Address', 'Submitted At', 'Late',
     `Score (MC ${mcQuestions.length} questions)`,
+    'Total Points', 'Points Possible', 'Still To Grade',
     'Violations', 'Copy/Paste Events', 'Brief Exits', 'Environment Flags',
-    ...questions.map((q, i) => `Q${i + 1}: ${q.text.replace(/"/g, '""')}`),
+    ...questions.flatMap((q, i) => [`Q${i + 1}: ${q.text}`, `Q${i + 1} Points (of ${questionPoints(q)})`]),
     'Action Log'
   ]
 
+  function answerText(q, ans) {
+    if (q.type === 'multiple_choice') {
+      if (ans === undefined) return '(no answer)'
+      return `${q.options[ans]} ${ans === q.correct ? '[CORRECT]' : '[WRONG]'}`
+    }
+    if (q.type === 'drawing') return ans ? '[drawing submitted]' : '(no drawing)'
+    return ans || '(no answer)'
+  }
+
   const rows = subs.map(s => {
     const answers = JSON.parse(s.answers)
+    const grades = JSON.parse(s.grades || '{}')
+    const score = scoreSubmission(questions, { answers, grades })
     const mcCorrect = mcQuestions.filter(q => answers[q.id] === q.correct).length
     const studentEvents = eventsByStudent[s.student_name] || []
     const copyPasteCount = studentEvents.filter(e => e.type === 'note').length
@@ -681,16 +722,10 @@ app.get('/api/sessions/:id/export.csv', requireAuth, requireSessionOwner, (req, 
       new Date(s.submitted_at * 1000).toLocaleString(),
       s.late || '',
       mcQuestions.length > 0 ? `${mcCorrect}/${mcQuestions.length}` : 'N/A',
+      // No total until it is final, so a part of one is never copied as a mark.
+      score.ungraded ? '' : score.points, score.max, score.ungraded,
       s.violations, copyPasteCount, briefExitCount, envCount,
-      ...questions.map(q => {
-        const ans = answers[q.id]
-        if (q.type === 'multiple_choice') {
-          if (ans === undefined) return '(no answer)'
-          return `${q.options[ans]} ${ans === q.correct ? '[CORRECT]' : '[WRONG]'}`
-        }
-        if (q.type === 'drawing') return ans ? '[drawing submitted]' : '(no drawing)'
-        return ans || '(no answer)'
-      }),
+      ...questions.flatMap(q => [answerText(q, answers[q.id]), gradeAnswer(q, answers[q.id], grades[q.id]).points ?? '']),
       actionLog
     ]
   })

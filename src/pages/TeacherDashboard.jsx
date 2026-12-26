@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuth } from '../context/AuthContext'
 import { useExamMonitor } from '../hooks/useExamMonitor'
-import SubmissionDetail, { calcScore } from '../components/SubmissionDetail'
+import SubmissionDetail from '../components/SubmissionDetail'
+import { gradeAnswer, scoreSubmission } from '../../shared/grading'
 import PasteText from '../components/PasteText'
 import styles from './TeacherDashboard.module.css'
 
@@ -407,14 +408,24 @@ function Tile({ value, label, tone }) {
   )
 }
 
+// The average over finished results only. While none is finished, the multiple
+// choice part is what there is to show.
 function averageScore(exam, submissions) {
-  let correct = 0, total = 0
-  for (const sub of submissions) {
-    const s = calcScore(exam.questions, sub.answers || {})
-    if (s) { correct += s.correct; total += s.total }
+  const average = (questions, subs) => {
+    const sum = subs.map(s => scoreSubmission(questions, s)).reduce((t, s) => ({ points: t.points + s.points, max: t.max + s.max }), { points: 0, max: 0 })
+    return sum.max ? `${Math.round((sum.points / sum.max) * 100)}%` : 'n/a'
   }
-  return total ? `${Math.round((correct / total) * 100)}%` : 'n/a'
+  const graded = submissions.filter(s => !scoreSubmission(exam.questions, s).ungraded)
+  if (submissions.length && !graded.length) {
+    return { value: average(exam.questions.filter(q => q.type === 'multiple_choice'), submissions), label: 'Average multiple choice' }
+  }
+  return {
+    value: average(exam.questions, graded),
+    label: graded.length < submissions.length ? `Average score (${graded.length} graded)` : 'Average score',
+  }
 }
+
+const toGrade = (exam, submissions) => submissions.filter(s => scoreSubmission(exam.questions, s).ungraded).length
 
 function SittingPicker({ mon, setParam }) {
   if (mon.sessions.length < 2) return null
@@ -442,6 +453,7 @@ function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSitt
   const violators = mon.students.filter(x => x.violations > 0).length
   const flags = mon.students.reduce((n, x) => n + (x.envFlags || 0), 0)
   const sitting = mon.sessions.find(x => x.id === mon.sid)
+  const ungraded = toGrade(exam, mon.submissions)
   return (
     <div className={styles.stack}>
       <div className={styles.twoCol}>
@@ -462,7 +474,8 @@ function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSitt
           <div className={styles.tiles}>
             <Tile value={mon.students.length} label="Students in" />
             <Tile value={mon.submissions.length} label="Submitted" />
-            <Tile value={averageScore(exam, mon.submissions)} label="Avg score (MC)" />
+            <Tile {...averageScore(exam, mon.submissions)} />
+            {ungraded > 0 && <Tile value={ungraded} label="Still to grade" />}
             <Tile value={violators} label="With violations" tone={violators ? 'warn' : ''} />
             <Tile value={flags} label="Environment flags" tone={flags ? 'warn' : ''} />
           </div>
@@ -591,6 +604,13 @@ function answerCell(q, ans) {
   return text.length > 28 ? `${text.slice(0, 28)}…` : text
 }
 
+// Under a written answer: the points it got, once it has them.
+function pointsNote(q, sub) {
+  if (q.type === 'multiple_choice') return null
+  const g = gradeAnswer(q, sub.answers?.[q.id], sub.grades?.[q.id])
+  return g.points === null || g.blank || !g.max ? null : <div className={styles.cellNote}>{g.points} of {g.max}</div>
+}
+
 function SubmissionsPanel({ exam, mon, setParam, setTab }) {
   const [attentionOnly, setAttentionOnly] = useState(false)
   const [open, setOpen] = useState(null)
@@ -609,20 +629,40 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
       .map(sub => {
         const extra = perStudent[sub.student_name] || { briefExits: 0, env: 0, duplicate: false }
         const attention = sub.violations > 0 || Boolean(sub.late) || extra.env > 0 || extra.duplicate
-        return { sub, ...extra, attention, score: calcScore(exam.questions, sub.answers || {}) }
+        return { sub, ...extra, attention, score: scoreSubmission(exam.questions, sub) }
       })
       .filter(r => !attentionOnly || r.attention)
   }, [mon.submissions, mon.events, exam.questions, attentionOnly])
 
   const violators = mon.students.filter(x => x.violations > 0).length
   const flags = mon.students.reduce((n, x) => n + (x.envFlags || 0), 0)
+  const ungraded = toGrade(exam, mon.submissions)
+  // The next row down that needs grading, starting over at the top.
+  const nextToGrade = name => {
+    const i = rows.findIndex(r => r.sub.student_name === name)
+    return [...rows.slice(i + 1), ...rows.slice(0, i)].find(r => r.score.ungraded)?.sub.student_name
+  }
+  const openRow = useRef()
+  const moved = useRef(false)
+  function openNext(name) {
+    moved.current = true
+    setOpen(name)
+  }
+  // The submission just closed was above or below, so bring this one into view.
+  useEffect(() => {
+    if (!moved.current) return
+    moved.current = false
+    openRow.current?.nextElementSibling?.querySelector('[data-grade]')?.focus({ preventScroll: true })
+    openRow.current?.scrollIntoView({ block: 'start' })
+  }, [open])
   const stillWriting = mon.students.filter(x => !x.submitted).length
 
   return (
     <div className={styles.stack}>
       <div className={styles.tiles}>
         <Tile value={<>{mon.submissions.length} <small>of {mon.students.length}</small></>} label={mon.isCurrentSitting ? 'Submitted this sitting' : 'Submitted in this sitting'} />
-        <Tile value={averageScore(exam, mon.submissions)} label="Average multiple choice" />
+        <Tile {...averageScore(exam, mon.submissions)} />
+        {ungraded > 0 && <Tile value={ungraded} label="Still to grade" />}
         <Tile value={violators} label="Students with violations" tone={violators ? 'warn' : ''} />
         <Tile value={flags} label="Environment flags" tone={flags ? 'warn' : ''} />
       </div>
@@ -645,9 +685,9 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
             <tr>
               <th>Student</th>
               <th>Score</th>
-              {cols.map((q, i) => <th key={q.id} title={q.text}>Q{i + 1}</th>)}
+              {cols.map((q, i) => <th key={q.id} className={styles.wideOnly} title={q.text}>Q{i + 1}</th>)}
               <th>Attention</th>
-              <th>Submitted</th>
+              <th className={styles.wideOnly}>Submitted</th>
               <th></th>
             </tr>
           </thead>
@@ -657,17 +697,17 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
             )}
             {rows.map(r => (
               <React.Fragment key={r.sub.student_name}>
-                <tr className={r.attention ? styles.trAttention : ''}>
+                <tr ref={open === r.sub.student_name ? openRow : null} className={`${styles.trStudent} ${r.attention ? styles.trAttention : ''}`}>
                   <td>
                     <div className={styles.cellName}>{r.sub.student_name}</div>
                     {r.sub.ip && <div className={styles.cellIp}>{r.sub.ip}</div>}
                   </td>
                   <td>
-                    {r.score
-                      ? <span className={`badge ${r.score.correct === r.score.total ? 'badge-green' : r.score.correct >= r.score.total / 2 ? 'badge-blue' : 'badge-red'}`}>{r.score.correct}/{r.score.total}</span>
-                      : <span className={styles.cellMuted}>no MC</span>}
+                    {r.score.ungraded
+                      ? <><span className="badge badge-yellow">{r.score.ungraded} to grade</span><div className={styles.cellNote}>{r.score.points} so far, of {r.score.max}</div></>
+                      : <span className={`badge ${r.score.points === r.score.max ? 'badge-green' : r.score.points >= r.score.max / 2 ? 'badge-blue' : 'badge-red'}`}>{r.score.points}/{r.score.max}</span>}
                   </td>
-                  {cols.map(q => <td key={q.id}>{answerCell(q, r.sub.answers?.[q.id])}</td>)}
+                  {cols.map(q => <td key={q.id} className={styles.wideOnly}>{answerCell(q, r.sub.answers?.[q.id])}{pointsNote(q, r.sub)}</td>)}
                   <td>
                     <div className={styles.badgeRow}>
                       {Boolean(r.sub.from_draft) && <span className="badge badge-blue">Handed in by teacher</span>}
@@ -679,17 +719,25 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
                       {!r.attention && r.briefExits === 0 && <span className={styles.cellMuted}>Nothing</span>}
                     </div>
                   </td>
-                  <td className={styles.cellMuted}>{clock(submittedMs(r.sub))}</td>
+                  <td className={`${styles.cellMuted} ${styles.wideOnly}`}>{clock(submittedMs(r.sub))}</td>
                   <td style={{ textAlign: 'right' }}>
                     <button className={styles.linkBtn} onClick={() => setOpen(o => (o === r.sub.student_name ? null : r.sub.student_name))}>
-                      {open === r.sub.student_name ? 'Close' : 'Open'}
+                      {open === r.sub.student_name ? 'Close' : r.score.ungraded ? 'Grade' : 'Open'}
                     </button>
                   </td>
                 </tr>
                 {open === r.sub.student_name && (
                   <tr className={styles.trDetail}>
                     <td colSpan={cols.length + 5} style={{ padding: 0 }}>
-                      <SubmissionDetail sub={r.sub} exam={exam} events={mon.events} />
+                      <div className={styles.detailBox}>
+                        <SubmissionDetail
+                          sub={r.sub}
+                          exam={exam}
+                          events={mon.events}
+                          onGrade={mon.saveGrade}
+                          onNext={nextToGrade(r.sub.student_name) ? () => openNext(nextToGrade(r.sub.student_name)) : null}
+                        />
+                      </div>
                     </td>
                   </tr>
                 )}

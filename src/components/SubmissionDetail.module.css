@@ -33,13 +33,15 @@
 .answerMark      { font-size: 0.75rem; font-weight: 600; color: var(--success); }
 .answerMarkWrong { font-size: 0.75rem; font-weight: 600; color: var(--danger); }
 
+.answerPoints { margin-left: auto; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
 .answerQ { font-size: 0.875rem; font-weight: 500; margin-bottom: 0.5rem; }
 .answerA { font-size: 0.875rem; color: var(--text); white-space: pre-wrap; }
 .noAnswer { color: var(--muted); font-style: italic; }
 
 .drawing {
   max-width: 100%;
-  max-height: 200px;
+  max-height: 480px;
   border-radius: 6px;
   border: 1px solid var(--border);
   margin-top: 4px;

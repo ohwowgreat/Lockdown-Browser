@@ -473,7 +473,9 @@
 
 /* ---- Tables ---- */
 
-.tableWrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tableWrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; container-type: inline-size; }
+/* An open submission is as wide as the visible part of the table. */
+.detailBox { position: sticky; left: 0; width: 100cqw; }
 
 .table { width: 100%; border-collapse: collapse; }
 
@@ -503,6 +505,8 @@
 
 .cellName { font-weight: 500; }
 .cellIp { font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cellNote { margin-top: 0.125rem; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.trStudent { scroll-margin-top: 5rem; }
 .cellMuted { color: var(--muted); }
 .cellRight { color: var(--success); font-weight: 600; }
 .cellWrong { color: var(--danger); font-weight: 600; }
@@ -519,6 +523,14 @@
   border-radius: var(--radius);
   font-size: 0.8125rem;
   color: var(--muted);
+}
+
+@media (max-width: 700px) {
+  .header { flex-wrap: wrap; gap: 0.5rem; }
+  .tabs { overflow-x: auto; }
+  .tab { flex-shrink: 0; }
+  .wideOnly { display: none; }
+  .table th, .table td { padding-left: 0.625rem; padding-right: 0.625rem; }
 }
 
 /* ---- QR dialog ---- */

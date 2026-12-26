@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { v4 as uuid } from 'uuid'
 import { useAuth } from '../context/AuthContext'
 import { withoutOption, hasCorrectAnswer } from '../examOptions'
+import { MAX_POINTS, parsePoints, questionPoints } from '../../shared/grading'
 import styles from './TeacherExamBuilder.module.css'
 
 const QUESTION_TYPES = [
@@ -19,7 +20,7 @@ const CALC_OPTIONS = [
 ]
 
 function emptyQuestion() {
-  return { id: uuid(), type: 'multiple_choice', text: '', options: ['', '', '', ''], correct: 0, image: null, pdf: null, calculator: 'none' }
+  return { id: uuid(), type: 'multiple_choice', text: '', options: ['', '', '', ''], correct: 0, image: null, pdf: null, calculator: 'none', points: 1 }
 }
 
 // One attachment per question: an image shown inline, or a PDF the student
@@ -125,7 +126,7 @@ export default function TeacherExamBuilder() {
       .then(data => {
         setTitle(data.title)
         setTimeLimit(data.time_limit)
-        setQuestions(data.questions)
+        setQuestions(data.questions.map(q => ({ ...q, points: questionPoints(q) })))
         if (data.settings) setSettings(data.settings)
         setLoaded(true)
       })
@@ -169,9 +170,11 @@ export default function TeacherExamBuilder() {
     if (questions.some(q => !q.text.trim())) { alert('All questions need text'); return }
     const unmarked = questions.findIndex(q => q.type === 'multiple_choice' && !hasCorrectAnswer(q))
     if (unmarked !== -1) { alert(`Choose the correct answer for question ${unmarked + 1}`); return }
+    const noPoints = questions.findIndex(q => parsePoints(q.points) === null)
+    if (noPoints !== -1) { alert(`Enter the points for question ${noPoints + 1}: 0 to ${MAX_POINTS}, with at most 2 decimals`); return }
     setSaving(true)
     setError('')
-    const body = { title, questions, time_limit: Number(timeLimit), settings }
+    const body = { title, questions: questions.map(q => ({ ...q, points: parsePoints(q.points) })), time_limit: Number(timeLimit), settings }
     try {
       const res = await fetch(isEdit ? `/api/exams/${id}` : '/api/exams', {
         method: isEdit ? 'PUT' : 'POST',
@@ -320,6 +323,16 @@ export default function TeacherExamBuilder() {
               >
                 {CALC_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
+              <label className={styles.points}>
+                <input
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={q.points}
+                  onChange={e => updateQuestion(q.id, { points: e.target.value })}
+                  aria-label={`Points for question ${idx + 1}`}
+                />
+                {String(q.points).trim() === '1' ? 'point' : 'points'}
+              </label>
               <div className={styles.qActions}>
                 <button className="btn-ghost" disabled={idx === 0} onClick={() => moveQuestion(idx, -1)}>↑</button>
                 <button className="btn-ghost" disabled={idx === questions.length - 1} onClick={() => moveQuestion(idx, 1)}>↓</button>
@@ -369,6 +382,9 @@ export default function TeacherExamBuilder() {
         >
           + Add Question
         </button>
+        <p className={styles.hint} style={{ textAlign: 'center' }}>
+          Total: {Math.round(questions.reduce((n, q) => n + (parsePoints(q.points) ?? 0), 0) * 100) / 100} points. Multiple choice is graded automatically. You grade the rest under Submissions.
+        </p>
       </main>
     </div>
   )

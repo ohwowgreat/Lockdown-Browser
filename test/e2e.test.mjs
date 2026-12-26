@@ -74,7 +74,7 @@ try {
     t.check('CSV has header and graded row', csv.includes('"Student Name"') && csv.includes('"Grace"') && csv.includes('[CORRECT]'))
     t.check('no failed API calls so far', apiFailures.length === 0, apiFailures.join(', '))
   }
-  await dash.getByRole('button', { name: 'Open', exact: true }).first().click()
+  await dash.getByRole('button', { name: 'Grade', exact: true }).first().click()
   t.check('opening a row shows the graded answers', await visible(dash.getByText('✓ Correct')))
 
   t.section('Student: join by link without the answer key')
@@ -271,7 +271,7 @@ try {
   t.check('the saved paste is visible after a dashboard reload', await visible(livePaste.getByText(clipboardText, { exact: true })))
   await submit(a, { student_key: await studentKey(), session_id: tracked.session_id, student_name: 'Clipboard Student', answers: { short: 'Revised answer' } })
   await tabBtn(/^Submissions/).click()
-  await dash.getByRole('button', { name: 'Open', exact: true }).click()
+  await dash.getByRole('button', { name: 'Grade', exact: true }).click()
   await dash.getByText('View clipboard text').click()
   t.check('submission activity keeps the text as it was pasted', await visible(dash.getByText(clipboardText, { exact: true })))
 

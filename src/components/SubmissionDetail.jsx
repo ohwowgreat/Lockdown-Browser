@@ -1,22 +1,18 @@
 import React from 'react'
 import PasteText from './PasteText'
+import GradeInput from './GradeInput'
+import { gradeAnswer } from '../../shared/grading'
 import styles from './SubmissionDetail.module.css'
-
-export function calcScore(questions, answers) {
-  const mc = questions.filter(q => q.type === 'multiple_choice')
-  if (mc.length === 0) return null
-  const correct = mc.filter(q => answers[q.id] === q.correct).length
-  return { correct, total: mc.length }
-}
 
 const EVENT_ICON = {
   violation: '⚠️ ', note: '📋 ', submitted: '✅ ', joined: '→ ', disconnected: '← ',
   keystrokes: '⌨️ ', brief_exit: '↩ ', env: '🖥 ', duplicate_submission: '⚠️ ', released: '🔑 ', new_device: '💻 ', handed_in: '✅ ',
 }
 
-// One student's full submission: every answer graded where possible, then
-// that student's activity log for the sitting.
-export default function SubmissionDetail({ sub, exam, events }) {
+// One student's full submission: every answer with its points, then that
+// student's activity log for the sitting. `onNext` opens the next submission
+// that needs grading, if there is one.
+export default function SubmissionDetail({ sub, exam, events, onGrade, onNext }) {
   const studentEvents = (events || []).filter(e => e.student_name === sub.student_name)
   return (
     <div className={styles.wrap}>
@@ -24,6 +20,7 @@ export default function SubmissionDetail({ sub, exam, events }) {
       <div className={styles.answers}>
         {exam.questions.map((q, qi) => {
           const ans = sub.answers?.[q.id]
+          const result = gradeAnswer(q, ans, sub.grades?.[q.id])
           const isCorrect = q.type === 'multiple_choice' ? ans === q.correct : null
           return (
             <div
@@ -35,6 +32,7 @@ export default function SubmissionDetail({ sub, exam, events }) {
                 <span className={styles.answerType}>{q.type.replace('_', ' ')}</span>
                 {isCorrect === true && <span className={styles.answerMark}>✓ Correct</span>}
                 {isCorrect === false && <span className={styles.answerMarkWrong}>✗ Wrong</span>}
+                {isCorrect !== null && <span className={styles.answerPoints}>{result.points} of {result.max}</span>}
               </div>
               <p className={styles.answerQ}>{q.text}</p>
               {q.type === 'drawing' ? (
@@ -55,10 +53,17 @@ export default function SubmissionDetail({ sub, exam, events }) {
               ) : (
                 <p className={styles.answerA}>{ans || <em className={styles.noAnswer}>(no answer)</em>}</p>
               )}
+              {q.type !== 'multiple_choice' && result.max > 0 && (
+                <GradeInput key={sub.from_draft ? 'draft' : 'own'} label={`question ${qi + 1}`} result={result} onSave={points => onGrade(sub, q.id, points)} />
+              )}
             </div>
           )
         })}
       </div>
+
+      {onNext && (
+        <button className="btn-primary" style={{ marginTop: '1rem' }} onClick={onNext}>Next student to grade</button>
+      )}
 
       {studentEvents.length > 0 && (
         <>

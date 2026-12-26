@@ -180,15 +180,19 @@ export function useExamMonitor({ exam, sessionParam }) {
       addLog(`${student_name} typed: ${preview}`, 'keystroke')
       appendEvent(student_name, 'keystrokes', keys.map(k => k.key).join(', '), at)
     })
-    socket.on('submission', ({ student_name, violations, answers, ip, late, from_draft, submitted_at }) => {
+    socket.on('submission', ({ id, student_name, violations, answers, ip, late, from_draft, grades, submitted_at }) => {
       loadSessions()
       setStudents(s => s.map(x => x.name === student_name ? { ...x, submitted: true, ip: x.ip || ip || null } : x))
       // The student's own submission replaces one the teacher handed in.
       setSubmissions(prev => [...prev.filter(p => p.student_name !== student_name),
-        { student_name, violations, answers: answers || {}, ip, late, from_draft, submitted_at }])
+        { id, student_name, violations, answers: answers || {}, ip, late, from_draft, grades, submitted_at }])
       if (from_draft) return   // the hand-in itself is already in the log
       addLog(`${student_name} submitted${late ? ` (late: ${late})` : ''}`, 'ok')
       appendEvent(student_name, 'submitted', late, submitted_at)
+    })
+
+    socket.on('graded', ({ id, grades }) => {
+      setSubmissions(prev => prev.map(p => (p.id === id ? { ...p, grades } : p)))
     })
 
     return () => { socket.disconnect(); socketRef.current = null }
@@ -209,6 +213,21 @@ export function useExamMonitor({ exam, sessionParam }) {
       if (res.ok) return ''
       return (await res.json().catch(() => ({}))).error || `error ${res.status}`
     } catch { return 'no connection to the server' }
+  }, [])
+
+  // Saves the points for one answer (null takes them back). Throws if it fails.
+  const saveGrade = useCallback(async (sub, question_id, points) => {
+    let res
+    try {
+      res = await fetch(`/api/sessions/${sidRef.current}/submissions/${sub.id}/grade`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ question_id, points, from_draft: sub.from_draft }),
+      })
+    } catch { throw new Error('no connection to the server') }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `error ${res.status}`)
+    setSubmissions(prev => prev.map(p => (p.id === sub.id ? { ...p, grades: { ...p.grades, [question_id]: data.grades[question_id] } } : p)))
   }, [])
 
   // The export route needs the bearer token, which a plain download link
@@ -239,5 +258,5 @@ export function useExamMonitor({ exam, sessionParam }) {
 
   const isCurrentSitting = !exam || !sid || sid === exam.active_session_id
 
-  return { sid, sessions, students, submissions, events, log, exporting, denied, isCurrentSitting, togglePause, studentAction, exportCsv, loadSessions }
+  return { sid, sessions, students, submissions, events, log, exporting, denied, isCurrentSitting, togglePause, studentAction, saveGrade, exportCsv, loadSessions }
 }
