@@ -4,6 +4,16 @@
 // and the details of security fixes.
 export const changelog = [
   {
+    date: '2026-12-26',
+    title: 'Grading for every question',
+    changes: [
+      'Teachers can set how many points each question is worth.',
+      'Written answers and drawings are graded in the Submissions tab. Multiple choice scores itself.',
+      'Total points show in the Submissions tab and the CSV once everything is graded.',
+      'The table of submissions fits on a phone.',
+    ],
+  },
+  {
     date: '2026-12-25',
     title: 'Safer exams, saved answers and backups',
     changes: [
