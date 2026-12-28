@@ -1,6 +1,6 @@
 .wrap {
   min-height: 100vh;
-  background: var(--surface);
+  background: var(--bg);
   position: relative;
 }
 
@@ -152,7 +152,7 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.indexItem:hover { background: var(--bg); }
+.indexItem:hover { background: rgb(24 36 54 / 5%); }
 .indexItem:focus-visible { outline-offset: -2px; }
 .indexTodo { color: var(--text); font-weight: 550; }
 .todo { font-size: 0.8125rem; color: var(--accent); }
@@ -165,7 +165,8 @@
 .notice {
   margin-top: 1.5rem;
   padding: 0.75rem 1rem;
-  background: var(--bg);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: 0.9375rem;
 }
@@ -187,6 +188,7 @@
 .qAnswer { grid-column: 2; min-width: 0; margin-top: 1.25rem; }
 
 .options {
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -206,7 +208,7 @@
   user-select: none;
 }
 .optLabel + .optLabel { border-top: 1px solid var(--border); }
-.optLabel:hover { background: var(--bg); }
+.optLabel:hover { background: var(--accent-light); }
 .optLabel.selected { background: var(--accent-light); }
 /* The list clips its corners, so the ring goes inside the row. */
 .optLabel:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -263,7 +265,7 @@
 .breakOverlay {
   position: fixed;
   inset: 0;
-  background: var(--bg, #f5f6f8);
+  background: var(--bg);
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -295,7 +297,7 @@
   font-size: 0.8125rem;
   color: var(--muted);
   padding: 0.5rem 1rem;
-  background: var(--bg);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 

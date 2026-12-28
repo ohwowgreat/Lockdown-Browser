@@ -10,7 +10,7 @@
 .split { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 100vh; }
 
 .list {
-  background: var(--bg);
+  background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -30,8 +30,8 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0 0.75rem;
   height: 38px;
@@ -68,8 +68,6 @@
 .segment:hover { color: var(--text); }
 .segment[aria-pressed="true"] { background: var(--surface); border-color: var(--border); color: var(--accent); font-weight: 550; }
 .segment span { margin-left: 0.125rem; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* On the grey list the bar has nothing to stand out from, so the choice does. */
-.listTools .segments { padding: 0; }
 .listTools .segment { flex: 1; padding: 0 0.25rem; }
 
 .rows { display: flex; flex-direction: column; gap: 0.125rem; overflow-y: auto; scrollbar-width: thin; flex-grow: 1; padding: 0.125rem 0.625rem 0.625rem; }
@@ -88,8 +86,8 @@
 }
 
 .row:focus-visible, .tab:focus-visible, .menu button:focus-visible { outline-offset: -2px; }
-.row:hover { background: rgb(24 36 54 / 5%); }
-.rowActive, .rowActive:hover { background: var(--surface); border-color: var(--border); }
+.row:hover { background: var(--bg); }
+.rowActive, .rowActive:hover { background: var(--accent-light); }
 
 .rowTitle { font-size: 0.875rem; font-weight: 550; line-height: 1.4; letter-spacing: -0.01em; }
 .rowMeta { display: flex; flex-wrap: wrap; gap: 0 0.5rem; font-size: 0.8125rem; color: var(--muted); }
@@ -185,7 +183,7 @@
 
 .codeRow { grid-area: code; display: flex; align-items: center; gap: 0.5rem; }
 .codeLabel { font-size: 0.8125rem; color: var(--muted); }
-.codeChip { font-size: 1.25rem; font-weight: 600; letter-spacing: 0.06em; }
+.codeChip { padding: 0 0.75rem; border-radius: var(--radius); background: var(--accent-light); color: var(--accent); font-size: 1.25rem; font-weight: 600; line-height: 36px; letter-spacing: 0.06em; }
 
 .detailActions { grid-area: actions; justify-self: end; display: flex; align-items: center; gap: 0.5rem; }
 
@@ -293,6 +291,7 @@
 .joinCard { display: flex; flex-direction: column; }
 
 .joinCode {
+  color: var(--accent);
   font-size: 2.25rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -308,10 +307,11 @@
   flex-direction: column;
   gap: 0.125rem;
   padding: 0.625rem 0.75rem;
-  background: var(--bg);
+  background: var(--surface);
   border-radius: var(--radius);
 }
-
+:global(.card) .tile { background: var(--bg); }
+.tile_warn, :global(.card) .tile_warn { background: var(--warning-light); }
 .tile_warn .tileValue, .tile_warn .tileLabel { color: var(--warning-text); }
 
 .tileValue { font-size: 1.25rem; font-weight: 550; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -353,9 +353,9 @@
 
 /* ---- Live ---- */
 
-.liveGrid { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 1.5rem; }
+.liveGrid { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 1rem; align-items: start; }
 
-.students { min-width: 0; }
+.students, .activity { min-width: 0; padding: 1rem 1.125rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .liveTools { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
 
 .waiting { padding: 2rem 0; color: var(--muted); display: flex; flex-direction: column; gap: 0.25rem; }
@@ -392,9 +392,9 @@
 .quietBtn { background: none; color: var(--muted); font-weight: 400; }
 .quietBtn:hover { background: var(--bg); color: var(--text); }
 
-.activity { border-left: 1px solid var(--border); margin-top: -1.125rem; padding: 1.375rem 0 0 1.5rem; position: sticky; top: 0; align-self: start; min-height: 60vh; }
+.activity { position: sticky; top: 1rem; }
 .activity h2 { font-size: 0.9375rem; letter-spacing: -0.01em; margin-bottom: 0.625rem; }
-.logBox { max-height: calc(100vh - 5rem); overflow-y: auto; scrollbar-width: thin; }
+.logBox { max-height: calc(100vh - 6.5rem); overflow-y: auto; scrollbar-width: thin; }
 
 .logRow {
   display: grid;
@@ -411,7 +411,7 @@
 
 @media (max-width: 1240px) {
   .liveGrid { grid-template-columns: minmax(0, 1fr); }
-  .activity { position: static; min-height: 0; margin-top: 1rem; padding: 0; border-left: none; }
+  .activity { position: static; }
   .logBox { max-height: 440px; }
 }
 
@@ -487,8 +487,8 @@
     overflow-x: auto;
     scrollbar-width: none;
     background:
-      linear-gradient(to right, var(--surface) 40%, transparent) left / 2.5rem 100% no-repeat local,
-      linear-gradient(to left, var(--surface) 40%, transparent) right / 2.5rem 100% no-repeat local,
+      linear-gradient(to right, var(--bg) 40%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 40%, transparent) right / 2.5rem 100% no-repeat local,
       linear-gradient(to right, rgba(0,0,0,0.16), transparent) left / 0.75rem 100% no-repeat scroll,
       linear-gradient(to left, rgba(0,0,0,0.16), transparent) right / 0.75rem 100% no-repeat scroll;
   }

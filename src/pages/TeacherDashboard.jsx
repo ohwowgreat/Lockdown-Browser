@@ -352,7 +352,7 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive, s
           {exam.is_archived
             ? <span className={styles.status}>Archived</span>
             : exam.is_active
-              ? <span className={`${styles.status} ${styles.status_open}`}>Open{mon.sessions.length > 1 && currentSittingNo && mon.isCurrentSitting ? <span className={styles.wideOnly}>, sitting {currentSittingNo}</span> : null}</span>
+              ? <span className={`${styles.status} ${styles.status_open}`}><span>Open{mon.sessions.length > 1 && currentSittingNo && mon.isCurrentSitting ? <span className={styles.wideOnly}>, sitting {currentSittingNo}</span> : null}</span></span>
               : <span className={styles.status}>Closed</span>}
           {!mon.isCurrentSitting && <span className={styles.status}>Past sitting</span>}
         </div>
