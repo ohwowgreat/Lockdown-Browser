@@ -10,12 +10,10 @@ export default function Landing() {
       <p className={styles.tagline}>Secure in-class exams — no installs required</p>
       <div className={styles.cards}>
         <button className={styles.roleCard} onClick={() => nav('/teacher/login')}>
-          <span className={styles.icon}>👩‍🏫</span>
           <strong>Teacher</strong>
           <span>Create &amp; monitor exams</span>
         </button>
         <button className={styles.roleCard} onClick={() => nav('/student')}>
-          <span className={styles.icon}>🎒</span>
           <strong>Student</strong>
           <span>Join an exam session</span>
         </button>

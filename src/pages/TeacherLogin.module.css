@@ -24,7 +24,8 @@
   font-weight: 800;
   color: var(--accent);
   letter-spacing: -0.03em;
-  cursor: pointer;
+  text-decoration: none;
+  align-self: flex-start;
 }
 
 .card h1 { font-size: 1.5rem; font-weight: 800; margin-top: -0.25rem; }
@@ -35,7 +36,7 @@
 
 .error {
   font-size: 0.8125rem;
-  color: var(--danger);
+  color: var(--danger-text);
   background: var(--danger-light);
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius);

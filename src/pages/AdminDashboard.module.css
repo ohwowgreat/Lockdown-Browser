@@ -5,8 +5,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 1rem 2rem;
-  background: #1a1a2e;
-  color: white;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -17,29 +17,18 @@
 .logo {
   font-size: 1.25rem;
   font-weight: 800;
-  color: #7c9ef8;
+  color: var(--accent);
   letter-spacing: -0.03em;
 }
 
 .adminBadge {
-  font-size: 0.7rem;
-  font-weight: 700;
-  background: #7c9ef820;
-  color: #7c9ef8;
-  border: 1px solid #7c9ef840;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--accent-light);
+  color: var(--accent);
   padding: 0.125rem 0.5rem;
   border-radius: 999px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
-
-/* The header is dark, so a ghost button there needs light text and border
-   or it shows as an empty outline. */
-.header .logoutBtn {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.35);
-}
-.header .logoutBtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 
 .main {
   max-width: 1000px;
@@ -75,7 +64,7 @@
 .statValue { font-size: 2rem; font-weight: 800; color: var(--accent); }
 .statLabel { font-size: 0.8125rem; color: var(--muted); font-weight: 500; }
 
-h2 {
+.main h2 {
   font-size: 0.875rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -107,7 +96,7 @@ h2 {
 
 .resetLink { padding: 0 1.25rem 1rem; }
 
-.error { margin-top: 0.75rem; font-size: 0.875rem; color: var(--danger); }
+.error { margin-top: 0.75rem; font-size: 0.875rem; color: var(--danger-text); }
 
 .empty { padding: 1.5rem; text-align: center; color: var(--muted); font-size: 0.875rem; }
 
@@ -133,5 +122,5 @@ h2 {
 .examInfo { display: flex; flex-direction: column; gap: 0.125rem; }
 .examTitle { font-size: 0.875rem; font-weight: 500; }
 .examMeta  { font-size: 0.75rem; color: var(--muted); }
-.open   { color: var(--success); font-weight: 600; }
+.open   { color: var(--success-text); font-weight: 600; }
 .closed { color: var(--muted); }

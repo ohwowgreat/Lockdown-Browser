@@ -56,17 +56,14 @@ export default function AdminDashboard() {
   }
 
   async function toggleSuspend(t) {
-    await fetch(`/api/admin/teachers/${t.id}/suspend`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ is_suspended: !t.is_suspended })
-    })
+    if (!t.is_suspended && !confirm(`Suspend ${t.name} (${t.email})? They cannot use their account until you unsuspend it.`)) return
+    if (!await call('PATCH', `/api/admin/teachers/${t.id}/suspend`, { is_suspended: !t.is_suspended })) return
     setTeachers(ts => ts.map(x => x.id === t.id ? { ...x, is_suspended: !x.is_suspended } : x))
   }
 
   async function deleteTeacher(t) {
     if (!confirm(`Delete ${t.name} (${t.email}) and all their exams? This cannot be undone.`)) return
-    await fetch(`/api/admin/teachers/${t.id}`, { method: 'DELETE', headers: authHeaders() })
+    if (!await call('DELETE', `/api/admin/teachers/${t.id}`)) return
     setTeachers(ts => ts.filter(x => x.id !== t.id))
     load() // refresh stats
   }
@@ -87,7 +84,7 @@ export default function AdminDashboard() {
           <span className={styles.logo}>ExamLock</span>
           <span className={styles.adminBadge}>Admin</span>
         </div>
-        <button className={`btn-ghost ${styles.logoutBtn}`} onClick={() => { logout(); nav('/') }}>Log out</button>
+        <button className="btn-ghost" onClick={() => { logout(); nav('/') }}>Log out</button>
       </header>
 
       <main className={styles.main}>
@@ -97,7 +94,7 @@ export default function AdminDashboard() {
           <div className={styles.statsRow}>
             <StatCard label="Teachers" value={stats.teachers} />
             <StatCard label="Exams" value={stats.exams} />
-            <StatCard label="Sessions" value={stats.sessions} />
+            <StatCard label="Sittings" value={stats.sessions} />
             <StatCard label="Submissions" value={stats.submissions} />
           </div>
         )}
@@ -132,17 +129,14 @@ export default function AdminDashboard() {
                   </div>
 
                   <div className={styles.teacherActions}>
-                    <button className="btn-ghost" onClick={() => toggleExpand(t)}>
-                      {expandedId === t.id ? 'Hide Exams ▲' : `View Exams (${t.exam_count}) ▼`}
+                    <button className="btn-ghost" aria-expanded={expandedId === t.id} onClick={() => toggleExpand(t)}>
+                      {expandedId === t.id ? 'Hide Exams' : `View Exams (${t.exam_count})`}
                     </button>
                     <button className="btn-ghost" onClick={() => resetPassword(t)}>Reset password</button>
-                    <button
-                      className={t.is_suspended ? 'btn-primary' : 'btn-ghost'}
-                      onClick={() => toggleSuspend(t)}
-                    >
+                    <button className="btn-ghost" onClick={() => toggleSuspend(t)}>
                       {t.is_suspended ? 'Unsuspend' : 'Suspend'}
                     </button>
-                    <button className="btn-danger" onClick={() => deleteTeacher(t)}>
+                    <button className="btn-ghost-danger" onClick={() => deleteTeacher(t)}>
                       Delete
                     </button>
                   </div>

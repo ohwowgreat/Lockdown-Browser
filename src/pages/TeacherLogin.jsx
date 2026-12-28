@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import styles from './TeacherLogin.module.css'
 
@@ -78,7 +78,7 @@ export default function TeacherLogin({ link }) {
   return (
     <div className={styles.wrap}>
       <div className={styles.card}>
-        <div className={styles.logo} onClick={() => nav('/')}>ExamLock</div>
+        <Link className={styles.logo} to="/">ExamLock</Link>
         <h1>{MODES[mode].title}</h1>
 
         {linkState === 'checking' && <p className={styles.toggle}>Checking the link…</p>}
@@ -98,7 +98,7 @@ export default function TeacherLogin({ link }) {
             </div>
             <div className={styles.field}>
               <label htmlFor="password">{mode === 'reset' ? 'New password' : 'Password'}{isNew && ' (at least 8 characters)'}</label>
-              <input id="password" type="password" value={form.password} onChange={set('password')} placeholder="••••••••" autoComplete={isNew ? 'new-password' : 'current-password'} minLength={isNew ? 8 : undefined} required />
+              <input id="password" type="password" value={form.password} onChange={set('password')} autoComplete={isNew ? 'new-password' : 'current-password'} minLength={isNew ? 8 : undefined} required />
             </div>
 
             {error && <p className={styles.error} role="alert">{error}</p>}
