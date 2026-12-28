@@ -14,6 +14,11 @@
   --success-light: #f0fdf4;
   --warning: #d97706;
   --warning-light: #fffbeb;
+  /* The same three colours, dark enough to read as text (AA) on white and on
+     their own light tints. The ones above are for fills, dots and borders. */
+  --danger-text: #b91c1c;
+  --success-text: #15803d;
+  --warning-text: #b45309;
   --radius: 8px;
   --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
 }
@@ -35,6 +40,9 @@ button {
   padding: 0.5rem 1rem;
   transition: opacity 0.15s, transform 0.1s;
 }
+/* Keyboard focus. Clicks and taps do not show it, except in text fields. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 button:active { transform: scale(0.98); }
 button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
@@ -44,6 +52,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .btn-danger:hover:not(:disabled) { opacity: 0.9; }
 .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .btn-ghost:hover:not(:disabled) { background: var(--bg); }
+.btn-ghost-danger { background: transparent; color: var(--danger-text); border: 1px solid var(--border); }
+.btn-ghost-danger:hover:not(:disabled) { background: var(--danger-light); }
 
 input, textarea, select {
   font-family: inherit;
@@ -54,10 +64,16 @@ input, textarea, select {
   width: 100%;
   background: var(--surface);
   color: var(--text);
-  outline: none;
   transition: border-color 0.15s;
 }
 input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+input[type="radio"], input[type="checkbox"] { width: auto; }
+
+/* Fingers need a bigger target than a mouse. */
+@media (pointer: coarse), (max-width: 480px) {
+  .btn-primary, .btn-danger, .btn-ghost, .btn-ghost-danger { min-height: 44px; }
+  input:not([type="radio"], [type="checkbox"], [type="range"], [type="color"]), select { min-height: 44px; }
+}
 
 label {
   font-size: 0.8125rem;
@@ -82,7 +98,20 @@ label {
   padding: 0.125rem 0.5rem;
   border-radius: 999px;
 }
-.badge-green { background: var(--success-light); color: var(--success); }
-.badge-red { background: var(--danger-light); color: var(--danger); }
-.badge-yellow { background: var(--warning-light); color: var(--warning); }
+.badge-green { background: var(--success-light); color: var(--success-text); }
+.badge-red { background: var(--danger-light); color: var(--danger-text); }
+.badge-yellow { background: var(--warning-light); color: var(--warning-text); }
 .badge-blue { background: var(--accent-light); color: var(--accent); }
+
+/* Icons inside buttons and badges sit on the text line. */
+button svg, .badge svg { flex-shrink: 0; vertical-align: -0.15em; }
+
+/* For screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -6,5 +6,5 @@
 .wrap .input[aria-invalid="true"] { border-color: var(--danger); }
 
 .status { font-size: 0.8125rem; color: var(--muted); }
-.error { font-size: 0.8125rem; color: var(--danger); }
-.outdated { font-size: 0.8125rem; color: var(--warning); flex-basis: 100%; }
+.error { font-size: 0.8125rem; color: var(--danger-text); }
+.outdated { font-size: 0.8125rem; color: var(--warning-text); flex-basis: 100%; }
