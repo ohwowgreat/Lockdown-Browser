@@ -1,6 +1,6 @@
 .wrap {
   min-height: 100vh;
-  background: var(--bg);
+  background: var(--surface);
   position: relative;
 }
 
@@ -14,7 +14,7 @@
   color: white;
   padding: 0.75rem 1.5rem;
   border-radius: var(--radius);
-  font-weight: 600;
+  font-weight: 550;
   font-size: 1rem;
   z-index: 1050;   /* over the away overlay, under the break overlay */
   box-shadow: 0 4px 12px rgba(0,0,0,0.15);
@@ -28,7 +28,7 @@
 
 .fsBar {
   background: var(--danger-light);
-  border-bottom: 1px solid #fecaca;
+  border-bottom: 1px solid var(--border);
   padding: 0.5rem 1.5rem;
   font-size: 0.875rem;
   display: flex;
@@ -36,11 +36,10 @@
   color: var(--danger-text);
 }
 
+.bars { position: sticky; top: 0; z-index: 10; }
+
 .offlineBar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  background: #92400e;
+  background: var(--warning-text);
   color: #fff;
   padding: 0.5rem 1.5rem;
   font-size: 0.875rem;
@@ -48,9 +47,6 @@
 }
 
 .previewBar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
   background: var(--accent);
   color: #fff;
   padding: 0.5rem 1.5rem;
@@ -61,48 +57,29 @@
   align-items: center;
   justify-content: center;
 }
+.previewBar button { flex-shrink: 0; white-space: nowrap; }
 
 .header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 1rem 2rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.375rem;
+  min-height: 64px;
+  padding: 0.5rem 2rem;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  flex-wrap: wrap;
-  gap: 0.75rem;
 }
 
-.examTitle {
-  font-size: 1rem;
-  font-weight: 700;
-}
+.examTitle { font-size: 1rem; margin-right: auto; }
 
-.headerRight {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.progress {
-  font-size: 0.875rem;
-  color: var(--muted);
-}
+.studentBadge, .saveState { font-size: 0.875rem; color: var(--muted); }
 
 .saveProblem {
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 550;
   color: var(--danger-text);
 }
 .saveProblem svg, .offlineBar svg { vertical-align: -0.15em; }
-
-.studentBadge {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
 
 /* Faint full-page watermark of the student's name. Sits behind content and
    ignores pointer events so it can't interfere with the exam. */
@@ -126,87 +103,131 @@
 }
 
 .timer {
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
 .timerRed { color: var(--danger-text); }
 
-.main {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 2rem;
+/* The question list, the exam, and room to balance the list. */
+.body {
+  display: grid;
+  grid-template-columns: minmax(118px, 1fr) minmax(0, 720px) minmax(118px, 1fr);
+  gap: 3rem;
+  padding: 0 2rem;
   position: relative;
   z-index: 1;
 }
+@media (max-width: 1180px) {
+  .body { grid-template-columns: 118px minmax(0, 720px); justify-content: center; gap: 2.5rem; }
+}
+
+.index {
+  justify-self: end;
+  align-self: start;
+  position: sticky;
+  top: 6.25rem;
+  width: 118px;
+  max-height: calc(100vh - 7rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin-top: 2.25rem;
+  display: flex;
+  flex-direction: column;
+}
+.indexCount { font-size: 0.8125rem; color: var(--muted); padding: 0 0.625rem 0.5rem; white-space: nowrap; }
+
+.indexItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 0 0.625rem;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.indexItem:hover { background: var(--bg); }
+.indexItem:focus-visible { outline-offset: -2px; }
+.indexTodo { color: var(--text); font-weight: 550; }
+.todo { font-size: 0.8125rem; color: var(--accent); }
+
+.main { min-width: 0; }
+
+.intro { display: none; }
 
 /* What the teacher can see. Students should not be able to miss it. */
 .notice {
-  margin: 0 0 1rem;
+  margin-top: 1.5rem;
   padding: 0.75rem 1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--bg);
   border-radius: var(--radius);
   font-size: 0.9375rem;
 }
+.notice + .notice { margin-top: 0.5rem; }
 
 .qCard {
-  margin-bottom: 1.25rem;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding: 2.25rem 0;
 }
+.qCard + .qCard { border-top: 1px solid var(--border); }
 
-.qNum {
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--accent);
-  margin-bottom: 0.375rem;
-}
+.qNum, .qText { font-size: 1.25rem; font-weight: 550; line-height: 1.45; letter-spacing: -0.015em; }
+.qNum { color: var(--accent); font-variant-numeric: tabular-nums; }
+/* Focus lands here from the question list, which scrolls it to the top. */
+.qNum:focus-visible { outline: none; }
+.qText { text-wrap: pretty; overflow-wrap: break-word; }
 
-.qText {
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.5;
-  margin-bottom: 1rem;
-}
+.qAnswer { grid-column: 2; min-width: 0; margin-top: 1.25rem; }
 
 .options {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
 }
 
 .optLabel {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  align-items: flex-start;
+  gap: 0.8125rem;
+  padding: 0.8125rem 1rem;
   cursor: pointer;
-  transition: border-color 0.1s, background 0.1s;
-  font-size: 0.9375rem;
+  transition: background-color 0.1s;
+  font-size: 1rem;
   font-weight: 400;
   color: var(--text);
   margin: 0;
   user-select: none;
 }
-
-.optLabel:hover { border-color: var(--accent); background: var(--accent-light); }
-.optLabel.selected { border-color: var(--accent); background: var(--accent-light); font-weight: 500; }
+.optLabel + .optLabel { border-top: 1px solid var(--border); }
+.optLabel:hover { background: var(--bg); }
+.optLabel.selected { background: var(--accent-light); }
+/* The list clips its corners, so the ring goes inside the row. */
+.optLabel:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.optLabel input:focus-visible { outline: none; }
 
 .optLabel input[type="radio"] {
-  width: auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.1875rem;
   accent-color: var(--accent);
   flex-shrink: 0;
 }
 
-.shortInput {
-  margin-top: 0;
+.shortInput, .essayInput {
+  display: block;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-lg);
+  font-size: 1rem;
+  line-height: 1.6;
 }
-
-.essayInput {
-  resize: vertical;
-}
+.essayInput { resize: vertical; min-height: 11rem; }
 
 .awayOverlay {
   position: fixed;
@@ -220,7 +241,7 @@
 
 .noticeBox {
   background: var(--surface);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   padding: 3rem;
   margin: 1rem;
   text-align: center;
@@ -232,7 +253,7 @@
 }
 /* Focus is moved here by script, and the box itself is the cue. */
 .noticeBox:focus-visible { outline: none; }
-.noticeBox h2 { font-size: 1.5rem; font-weight: 800; line-height: 1.25; }
+.noticeBox h2 { font-size: 1.5rem; line-height: 1.25; }
 .noticeBox p { line-height: 1.5; }
 .noticeBox button { padding: 0.75rem 2rem; font-size: 1rem; margin-top: 0.5rem; }
 
@@ -242,7 +263,7 @@
 .breakOverlay {
   position: fixed;
   inset: 0;
-  background: var(--bg, #0b1020);
+  background: var(--bg, #f5f6f8);
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -251,10 +272,9 @@
 
 .qImage {
   max-width: 100%;
-  max-height: 300px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  margin-bottom: 0.75rem;
+  max-height: 360px;
+  display: block;
+  margin-bottom: 1.125rem;
   object-fit: contain;
 }
 
@@ -264,24 +284,24 @@
   flex-direction: column;
   height: 480px;
   min-height: 240px;
-  margin-bottom: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  margin-bottom: 1.125rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   resize: vertical;
 }
 
 .pdfLabel {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--muted);
-  padding: 0.375rem 0.75rem;
+  padding: 0.5rem 1rem;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 
 .pdfFrame { flex: 1; width: 100%; border: 0; background: #fff; }
 
-.drawingWrap { margin-top: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.drawingWrap { display: flex; flex-direction: column; gap: 0.5rem; }
 
 .drawingToolbar {
   display: flex;
@@ -290,10 +310,12 @@
   flex-wrap: wrap;
 }
 
-.drawingSaved { font-size: 0.75rem; color: var(--success-text); font-weight: 600; }
+.drawingToolbar label { margin: 0; }
+
+.drawingSaved { font-size: 0.8125rem; color: var(--success-text); font-weight: 550; }
 
 .submitError {
-  margin-top: 1.5rem;
+  margin: 1.5rem 0;
   padding: 0.75rem 1rem;
   background: var(--danger-light);
   color: var(--danger-text);
@@ -302,20 +324,19 @@
 
 .submitRow {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  text-align: center;
-  padding: 2rem 0 3rem;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding: 2rem 0 4.5rem 36px;
 }
 
 .submitNote:empty { display: none; }
-.submitNote { margin-bottom: 1rem; }
-.submitNote strong { display: block; }
+.submitNote { flex: 1 1 16rem; font-size: 0.9375rem; color: var(--muted); }
+.submitNote strong { display: block; font-weight: 550; color: var(--text); }
 
-.submitBtn {
-  padding: 0.875rem 2.5rem;
-  font-size: 1rem;
-}
+.submitBtn { min-height: 44px; padding: 0 1.375rem; font-size: 0.9375rem; }
 
 .calcWrap {
   margin-top: 0.75rem;
@@ -339,4 +360,26 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+}
+
+/* Phones and narrow tablets: the time stays on screen, everything else scrolls. */
+@media (max-width: 860px) {
+  .header { min-height: 60px; padding: 0.5rem 1.25rem; gap: 0.25rem 0.875rem; }
+  .examTitle, .studentBadge { display: none; }
+  .timer { order: -1; margin-right: auto; }
+
+  .body { display: block; padding: 0 1.25rem; max-width: 760px; margin: 0 auto; }
+  .index { display: none; }
+
+  .intro { display: block; padding: 1.375rem 0 1.125rem; border-bottom: 1px solid var(--border); }
+  .intro h1 { font-size: 1.25rem; line-height: 1.3; }
+  .intro p { margin-top: 0.25rem; font-size: 0.875rem; color: var(--muted); }
+
+  .qCard { grid-template-columns: 26px minmax(0, 1fr); padding: 1.75rem 0; }
+  .qNum, .qText { font-size: 1.125rem; }
+  .qAnswer { grid-column: 1 / -1; margin-top: 1rem; }
+
+  .submitRow { flex-direction: column; align-items: stretch; padding: 1.625rem 0 2.25rem; }
+  .submitNote { flex: none; }
+  .submitBtn { min-height: 48px; font-size: 1rem; }
 }
