@@ -6,7 +6,7 @@ export default function Landing() {
   const nav = useNavigate()
   return (
     <div className={styles.wrap}>
-      <div className={styles.logo}>ExamLock</div>
+      <div className={styles.logo}>Exam<span>Lock</span></div>
       <p className={styles.tagline}>Secure in-class exams — no installs required</p>
       <div className={styles.cards}>
         <button className={styles.roleCard} onClick={() => nav('/teacher/login')}>

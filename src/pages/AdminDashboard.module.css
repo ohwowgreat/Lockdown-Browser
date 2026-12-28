@@ -14,20 +14,19 @@
 
 .headerLeft { display: flex; align-items: center; gap: 0.75rem; }
 
+.logo span { color: var(--accent); }
+
 .logo {
   font-size: 1.25rem;
-  font-weight: 800;
-  color: var(--accent);
+  font-weight: 550;
+  color: var(--text);
   letter-spacing: -0.03em;
 }
 
 .adminBadge {
   font-size: 0.75rem;
-  font-weight: 600;
-  background: var(--accent-light);
-  color: var(--accent);
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
+  font-weight: 550;
+  color: var(--muted);
 }
 
 .main {
@@ -38,7 +37,7 @@
 
 .main h1 {
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 550;
   margin-bottom: 1.5rem;
 }
 
@@ -58,18 +57,13 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  box-shadow: var(--shadow);
 }
 
-.statValue { font-size: 2rem; font-weight: 800; color: var(--accent); }
+.statValue { font-size: 1.75rem; font-weight: 550; letter-spacing: -0.03em; line-height: 1.2; }
 .statLabel { font-size: 0.8125rem; color: var(--muted); font-weight: 500; }
 
 .main h2 {
-  font-size: 0.875rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
+  font-size: 1.0625rem;
   margin-bottom: 0.75rem;
 }
 
@@ -88,7 +82,7 @@
 
 .teacherInfo { display: flex; flex-direction: column; gap: 0.25rem; }
 
-.teacherName { font-size: 0.9375rem; font-weight: 600; display: flex; align-items: center; }
+.teacherName { font-size: 0.9375rem; font-weight: 550; display: flex; align-items: center; }
 
 .teacherMeta { font-size: 0.8125rem; color: var(--muted); }
 
@@ -122,5 +116,5 @@
 .examInfo { display: flex; flex-direction: column; gap: 0.125rem; }
 .examTitle { font-size: 0.875rem; font-weight: 500; }
 .examMeta  { font-size: 0.75rem; color: var(--muted); }
-.open   { color: var(--success-text); font-weight: 600; }
+.open   { color: var(--success-text); font-weight: 550; }
 .closed { color: var(--muted); }

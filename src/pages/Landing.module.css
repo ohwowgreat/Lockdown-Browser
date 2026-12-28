@@ -9,11 +9,13 @@
   padding: 2rem;
 }
 
+.logo span { color: var(--accent); }
+
 .logo {
   font-size: 2.5rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.04em;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .tagline {
@@ -35,26 +37,22 @@
   align-items: center;
   gap: 0.5rem;
   background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
   padding: 2.5rem 3rem;
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, background-color 0.15s;
   font-family: inherit;
 }
 
 .roleCard:hover {
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-light);
-}
-
-.roleCard:active {
-  transform: scale(0.98);
+  background: var(--accent-light);
 }
 
 .roleCard strong {
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 550;
   color: var(--text);
 }
 

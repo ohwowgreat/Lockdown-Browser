@@ -74,7 +74,7 @@ export default function StudentJoin() {
   return (
     <div className={styles.wrap}>
       <div className={styles.card}>
-        <div className={styles.logo}>ExamLock</div>
+        <div className={styles.logo}>Exam<span>Lock</span></div>
         <h1>Join Exam</h1>
         <p className={styles.sub}>Enter the code your teacher gave you</p>
 

@@ -78,7 +78,7 @@ export default function TeacherLogin({ link }) {
   return (
     <div className={styles.wrap}>
       <div className={styles.card}>
-        <Link className={styles.logo} to="/">ExamLock</Link>
+        <Link className={styles.logo} to="/">Exam<span>Lock</span></Link>
         <h1>{MODES[mode].title}</h1>
 
         {linkState === 'checking' && <p className={styles.toggle}>Checking the link…</p>}

@@ -81,7 +81,7 @@ export default function AdminDashboard() {
     <div className={styles.wrap}>
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          <span className={styles.logo}>ExamLock</span>
+          <span className={styles.logo}>Exam<span>Lock</span></span>
           <span className={styles.adminBadge}>Admin</span>
         </div>
         <button className="btn-ghost" onClick={() => { logout(); nav('/') }}>Log out</button>
@@ -159,8 +159,8 @@ export default function AdminDashboard() {
                         <div className={styles.examInfo}>
                           <span className={styles.examTitle}>{exam.title}</span>
                           <span className={styles.examMeta}>
-                            Code: <strong>{exam.code}</strong> ·
-                            {exam.questions?.length} questions ·
+                            Code: <strong>{exam.code}</strong> ·{' '}
+                            {exam.questions?.length} question{exam.questions?.length !== 1 ? 's' : ''} ·{' '}
                             {exam.submission_count} submission{exam.submission_count !== 1 ? 's' : ''} ·
                             {exam.is_active ? <span className={styles.open}> Open</span> : <span className={styles.closed}> Closed</span>}
                           </span>
