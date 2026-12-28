@@ -1,12 +1,14 @@
 import React from 'react'
+import { Icon } from './Icon'
 import PasteText from './PasteText'
 import GradeInput from './GradeInput'
 import { gradeAnswer } from '../../shared/grading'
 import styles from './SubmissionDetail.module.css'
 
 const EVENT_ICON = {
-  violation: '⚠️ ', note: '📋 ', submitted: '✅ ', joined: '→ ', disconnected: '← ',
-  keystrokes: '⌨️ ', brief_exit: '↩ ', env: '🖥 ', duplicate_submission: '⚠️ ', released: '🔑 ', new_device: '💻 ', handed_in: '✅ ',
+  violation: Icon.warning, note: Icon.clipboard, submitted: Icon.check, joined: Icon.arrowIn, disconnected: Icon.arrowOut,
+  keystrokes: Icon.keyboard, brief_exit: Icon.back, env: Icon.monitor, duplicate_submission: Icon.warning, released: Icon.key,
+  new_device: Icon.monitor, handed_in: Icon.check,
 }
 
 // One student's full submission: every answer with its points, then that
@@ -69,15 +71,18 @@ export default function SubmissionDetail({ sub, exam, events, onGrade, onNext })
         <>
           <h3 className={styles.section} style={{ marginTop: '1.25rem' }}>Activity Log</h3>
           <div className={styles.eventList}>
-            {studentEvents.map((e, i) => (
+            {studentEvents.map((e, i) => {
+              const EventIcon = EVENT_ICON[e.type]
+              return (
               <div key={e.id ?? i} className={`${styles.eventRow} ${styles[`event_${e.type}`] || ''}`}>
                 <span className={styles.eventTime}>{new Date(e.at).toLocaleTimeString()}</span>
                 <div className={styles.eventMsg}>
-                  {EVENT_ICON[e.type] || ''}{e.type === 'submitted' && e.detail ? `submitted late: ${e.detail}` : e.detail || e.type}
+                  {EventIcon && <><EventIcon size={14} /> </>}{e.type === 'submitted' && e.detail ? `submitted late: ${e.detail}` : e.detail || e.type}
                   <PasteText text={e.paste_text} />
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </>
       )}

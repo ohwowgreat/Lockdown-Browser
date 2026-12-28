@@ -20,7 +20,7 @@
   font-size: 1.25rem;
   font-weight: 800;
   color: var(--accent);
-  cursor: pointer;
+  text-decoration: none;
   letter-spacing: -0.03em;
 }
 
@@ -80,7 +80,10 @@
   height: 100%;
   font-size: 0.875rem;
   color: var(--text);
+  outline: none;
 }
+/* The ring goes around the whole box, icon included. */
+.search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .chips { display: flex; gap: 0.375rem; }
 
@@ -111,6 +114,7 @@
   color: var(--text);
 }
 
+.row:focus-visible, .tab:focus-visible, .menu button:focus-visible { outline-offset: -2px; }
 .row:hover { background: var(--bg); }
 .rowActive, .rowActive:hover { background: var(--accent-light); border-left-color: var(--accent); }
 
@@ -118,7 +122,7 @@
 .rowTitle { font-size: 0.875rem; font-weight: 600; }
 .rowMeta { font-size: 0.75rem; color: var(--muted); }
 
-.rowOpen { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.6875rem; font-weight: 600; color: var(--success); }
+.rowOpen { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.6875rem; font-weight: 600; color: var(--success-text); }
 .rowClosed { font-size: 0.6875rem; font-weight: 600; color: var(--muted); }
 
 .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--success); display: inline-block; }
@@ -160,6 +164,9 @@
   align-items: center;
 }
 
+/* Always present so screen readers announce it, but takes no room in the column. */
+.noticeSlot { position: absolute; }
+
 .notice {
   position: fixed;
   top: 1rem;
@@ -173,6 +180,8 @@
   font-weight: 500;
   z-index: 50;
   box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  width: max-content;
+  max-width: min(36rem, calc(100vw - 2rem));
 }
 
 .detailHead {
@@ -197,7 +206,7 @@
   padding: 0.2rem 0.625rem;
   border-radius: 999px;
   background: var(--success-light);
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .badgeOpenSmall {
@@ -207,7 +216,7 @@
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
   background: var(--success-light);
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .badgeClosed {
@@ -248,7 +257,7 @@
 
 .vr { width: 1px; height: 28px; background: var(--border); margin: 0 0.25rem; }
 
-.closeBtn { background: var(--surface); color: var(--danger); border: 1px solid #fecaca; }
+.closeBtn { background: var(--surface); color: var(--danger-text); border: 1px solid #fecaca; }
 .closeBtn:hover:not(:disabled) { background: var(--danger-light); }
 
 .menuWrap { position: relative; }
@@ -284,7 +293,7 @@
   text-align: left;
 }
 .menu button:hover:not(:disabled) { background: var(--bg); }
-.menuDanger { color: var(--danger) !important; }
+.menuDanger { color: var(--danger-text) !important; }
 .menuRule { height: 1px; background: var(--border); margin: 0.25rem 0.375rem; }
 
 /* ---- Tabs ---- */
@@ -318,7 +327,7 @@
 }
 .tabActive .tabCount { background: var(--accent-light); border-color: transparent; }
 
-.tabLive { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--success); }
+.tabLive { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--success-text); }
 
 .panel { display: flex; flex-direction: column; }
 
@@ -365,7 +374,7 @@
 }
 
 .tile_warn { background: var(--warning-light); }
-.tile_warn .tileValue, .tile_warn .tileLabel { color: var(--warning); }
+.tile_warn .tileValue, .tile_warn .tileLabel { color: var(--warning-text); }
 
 .tileValue { font-size: 1.25rem; font-weight: 700; line-height: 1.1; }
 .tileValue small { font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
@@ -383,7 +392,7 @@
 
 .sittingPicker {
   width: auto;
-  max-width: 360px;
+  max-width: min(360px, 100%);
   font-size: 0.8125rem;
   padding: 0.5rem 0.625rem;
 }
@@ -467,6 +476,7 @@
 .logRow:last-child { border-bottom: none; }
 .logTime { color: var(--muted); flex-shrink: 0; }
 .logMessage { min-width: 0; overflow-wrap: anywhere; }
+.logMessage > svg { vertical-align: -0.125em; }
 
 .log_warn      { background: var(--warning-light); }
 .log_note      { background: var(--accent-light); }
@@ -511,8 +521,8 @@
 .cellNote { margin-top: 0.125rem; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
 .trStudent { scroll-margin-top: 5rem; }
 .cellMuted { color: var(--muted); }
-.cellRight { color: var(--success); font-weight: 600; }
-.cellWrong { color: var(--danger); font-weight: 600; }
+.cellRight { color: var(--success-text); font-weight: 600; }
+.cellWrong { color: var(--danger-text); font-weight: 600; }
 .badgeRow { display: flex; gap: 0.375rem; flex-wrap: wrap; }
 
 .footNote {
@@ -530,7 +540,15 @@
 
 @media (max-width: 700px) {
   .header { flex-wrap: wrap; gap: 0.5rem; }
-  .tabs { overflow-x: auto; }
+  /* A shadow at the edge says there are more tabs that way. */
+  .tabs {
+    overflow-x: auto;
+    background:
+      linear-gradient(to right, var(--bg) 40%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 40%, transparent) right / 2.5rem 100% no-repeat local,
+      linear-gradient(to right, rgba(0,0,0,0.16), transparent) left / 0.75rem 100% no-repeat scroll,
+      linear-gradient(to left, rgba(0,0,0,0.16), transparent) right / 0.75rem 100% no-repeat scroll;
+  }
   .tab { flex-shrink: 0; }
   .wideOnly { display: none; }
   .table th, .table td { padding-left: 0.625rem; padding-right: 0.625rem; }
@@ -538,27 +556,15 @@
 
 /* ---- QR dialog ---- */
 
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.6);
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dialog {
-  background: var(--surface);
-  border-radius: 16px;
-  padding: 2rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  max-width: 90vw;
-}
+.dialog { margin: auto; padding: 0; border: none; border-radius: 16px; background: var(--surface); color: var(--text); max-width: 90vw; }
+.dialog::backdrop { background: rgba(0,0,0,0.6); }
+.dialogBody { padding: 2rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
 
 .qr { width: min(400px, 70vw); height: min(400px, 70vw); border-radius: var(--radius); background: #fff; }
 .qrCode { font-size: 3rem; font-weight: 800; letter-spacing: 0.2em; color: var(--accent); }
 .qrUrl { font-size: 0.9375rem; color: var(--muted); word-break: break-all; text-align: center; }
+
+@media (pointer: coarse), (max-width: 480px) {
+  .iconBtn { width: 44px; height: 44px; }
+  .chip, .closeBtn, .tab, .checkLabel, .menu button { min-height: 44px; }
+}

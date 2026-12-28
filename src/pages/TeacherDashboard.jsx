@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuth } from '../context/AuthContext'
 import { useExamMonitor } from '../hooks/useExamMonitor'
+import { Icon } from '../components/Icon'
 import SubmissionDetail from '../components/SubmissionDetail'
 import { gradeAnswer, scoreSubmission } from '../../shared/grading'
 import PasteText from '../components/PasteText'
@@ -44,20 +45,19 @@ function metaLine(exam) {
   return parts.join(' · ')
 }
 
-// Inline stroke icons. Sized by their box, coloured by the surrounding text.
-const svg = paths => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths}</svg>
-)
-const Icon = {
-  copy: () => svg(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>),
-  qr: () => svg(<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3z" /><path d="M18 18h3v3h-3z" /></>),
-  more: () => svg(<><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></>),
-  search: () => svg(<><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>),
-  download: () => svg(<><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>),
-  refresh: () => svg(<><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 3v6h-6" /></>),
-  archive: () => svg(<><rect x="3" y="4" width="18" height="4" /><path d="M5 8v12h14V8" /><path d="M10 12h4" /></>),
-  trash: () => svg(<><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M6 6l1 14h10l1-14" /></>),
-  layers: () => svg(<><path d="m12 2 10 5-10 5L2 7z" /><path d="m2 12 10 5 10-5" /><path d="m2 17 10 5 10-5" /></>),
+// Live badges and log lines share these.
+const LOG_ICON = { warn: Icon.warning, note: Icon.clipboard, ok: Icon.check, keystroke: Icon.keyboard, env: Icon.monitor }
+
+// Moves focus between the items of a menu or tab strip with the given keys.
+function moveFocus(e, selector, [prev, next]) {
+  const items = [...e.currentTarget.querySelectorAll(selector)]
+  const i = items.indexOf(document.activeElement)
+  const to = { [prev]: i - 1, [next]: i + 1, Home: 0, End: items.length - 1 }[e.key]
+  if (to === undefined || i === -1) return null
+  e.preventDefault()
+  const item = items[(to + items.length) % items.length]
+  item.focus()
+  return item
 }
 
 export default function TeacherDashboard() {
@@ -136,12 +136,12 @@ export default function TeacherDashboard() {
     <div className={styles.wrap}>
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          <span className={styles.logo} onClick={() => nav('/')}>ExamLock</span>
+          <Link className={styles.logo} to="/">ExamLock</Link>
           <span className={styles.role}>Teacher</span>
           <span className={styles.teacherName}>{teacher?.name}</span>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button className="btn-primary" onClick={() => nav('/teacher/exam/new')}>+ New Exam</button>
+          <button className="btn-ghost" onClick={() => nav('/teacher/exam/new')}>+ New Exam</button>
           <button className="btn-ghost" onClick={() => { logout(); nav('/') }}>Log out</button>
         </div>
       </header>
@@ -164,6 +164,7 @@ export default function TeacherDashboard() {
                 <button
                   key={key}
                   className={`${styles.chip} ${filter === key ? styles.chipActive : ''}`}
+                  aria-pressed={filter === key}
                   onClick={() => setFilter(key)}
                 >
                   {label} {counts[key]}
@@ -208,7 +209,7 @@ export default function TeacherDashboard() {
         <section className={styles.detail}>
           {exams !== null && exams.length === 0 && (
             <div className={`card ${styles.emptyCard}`}>
-              <p>No exams yet. Create your first one!</p>
+              <p>Create an exam to get a join code for your class.</p>
               <button className="btn-primary" onClick={() => nav('/teacher/exam/new')}>Create Exam</button>
             </div>
           )}
@@ -234,15 +235,27 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
   const { authHeaders } = useAuth()
   const mon = useExamMonitor({ exam, sessionParam })
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef(null)
+  const menuRef = useRef(null)
   const [qrOpen, setQrOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (!notice) return
-    const t = setTimeout(() => setNotice(''), 3000)
+    // Long messages explain a consequence, so they stay long enough to read.
+    const t = setTimeout(() => setNotice(''), Math.max(4000, notice.length * 90))
     return () => clearTimeout(t)
   }, [notice])
+
+  useEffect(() => { if (menuOpen) menuRef.current?.querySelector('button')?.focus() }, [menuOpen])
+  function onMenuKey(e) {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      if (e.key === 'Escape') e.preventDefault()
+      setMenuOpen(false)
+      menuButton.current?.focus()
+    } else moveFocus(e, 'button:not(:disabled)', ['ArrowUp', 'ArrowDown'])
+  }
 
   // Feed live counts to the list row while the current sitting is showing.
   useEffect(() => {
@@ -320,7 +333,7 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
 
   return (
     <div className={styles.detailInner}>
-      {notice && <div className={styles.notice} role="status">{notice}</div>}
+      <div role="status" className={styles.noticeSlot}>{notice && <div className={styles.notice}>{notice}</div>}</div>
 
       <div className={styles.detailHead}>
         <div className={styles.detailTitle}>
@@ -349,15 +362,14 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
               ? <button className={styles.closeBtn} onClick={toggleActive} disabled={busy}>Close Exam</button>
               : <button className="btn-primary" onClick={toggleActive} disabled={busy}>Open Exam</button>}
           <div className={styles.menuWrap}>
-            <button className={styles.iconBtn} aria-label="More actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}><Icon.more /></button>
+            <button ref={menuButton} className={styles.iconBtn} aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}><Icon.more /></button>
             {menuOpen && (
               <>
                 <div className={styles.menuBackdrop} onClick={() => setMenuOpen(false)} />
-                <div className={styles.menu} role="menu">
+                <div ref={menuRef} className={styles.menu} role="menu" aria-label="More actions" onKeyDown={onMenuKey}>
                   <button role="menuitem" onClick={duplicate}><Icon.copy />Duplicate exam</button>
                   <button role="menuitem" onClick={() => { setMenuOpen(false); mon.exportCsv() }} disabled={!mon.submissions.length}><Icon.download />Export CSV</button>
                   <button role="menuitem" onClick={newCode}><Icon.refresh />New join code</button>
-                  <button role="menuitem" onClick={() => { setMenuOpen(false); setTab('sittings') }}><Icon.layers />Sittings ({mon.sessions.length})</button>
                   {exam.is_archived
                     ? <button role="menuitem" onClick={() => setArchived(false)}><Icon.archive />Unarchive</button>
                     : <button role="menuitem" onClick={() => setArchived(true)}><Icon.archive />Archive</button>}
@@ -370,24 +382,27 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
         </div>
       </div>
 
-      <div className={styles.tabs} role="tablist" aria-label="Exam sections">
+      <div className={styles.tabs} role="tablist" aria-label="Exam sections" onKeyDown={e => { const next = moveFocus(e, '[role="tab"]', ['ArrowLeft', 'ArrowRight']); if (next) next.click() }}>
         {TABS.map(t => (
           <button
             key={t.key}
             role="tab"
+            id={`tab-${t.key}`}
+            aria-controls="exam-panel"
+            tabIndex={tab === t.key ? 0 : -1}
             aria-selected={tab === t.key}
             className={`${styles.tab} ${tab === t.key ? styles.tabActive : ''}`}
             onClick={() => setTab(t.key)}
           >
             {t.label}
-            {t.key === 'live' && exam.is_active && mon.isCurrentSitting && <span className={styles.tabLive}><span className={styles.dot} />{tabCount.live}</span>}
+            {t.key === 'live' && Boolean(exam.is_active) && mon.isCurrentSitting && <span className={styles.tabLive}><span className={styles.dot} />{tabCount.live}</span>}
             {t.key === 'submissions' && <span className={styles.tabCount}>{tabCount.submissions}</span>}
             {t.key === 'sittings' && mon.sessions.length > 1 && <span className={styles.tabCount}>{tabCount.sittings}</span>}
           </button>
         ))}
       </div>
 
-      <div role="tabpanel" className={styles.panel}>
+      <div role="tabpanel" id="exam-panel" aria-labelledby={`tab-${tab}`} className={styles.panel}>
         {tab === 'overview' && <OverviewPanel exam={exam} mon={mon} onQr={() => setQrOpen(true)} onCopy={copyText} onPreview={() => nav(`/teacher/exam/${exam.id}/preview`)} setTab={setTab} currentSittingNo={currentSittingNo} />}
         {tab === 'live' && <LivePanel exam={exam} mon={mon} setParam={setParam} />}
         {tab === 'submissions' && <SubmissionsPanel exam={exam} mon={mon} setParam={setParam} setTab={setTab} />}
@@ -447,7 +462,6 @@ function SittingPicker({ mon, setParam }) {
 }
 
 function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSittingNo }) {
-  const s = exam.settings || {}
   const byType = exam.questions.reduce((m, q) => ({ ...m, [q.type]: (m[q.type] || 0) + 1 }), {})
   const typeLabel = { multiple_choice: 'multiple choice', short_answer: 'short answer', essay: 'essay', drawing: 'drawing' }
   const calculators = exam.questions.filter(q => q.calculator && q.calculator !== 'none').length
@@ -465,7 +479,6 @@ function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSitt
           <div className={styles.rowGap}>
             <button className="btn-primary" onClick={onQr}>Show QR code</button>
             <button className="btn-ghost" onClick={() => onCopy(joinUrl(exam.code), 'Join link')}>Copy link</button>
-            <button className="btn-ghost" onClick={() => onCopy(exam.code, 'Code')}>Copy code</button>
           </div>
           {!exam.is_active && <p className={styles.hint}>The exam is closed. Students can join once you open it.</p>}
         </section>
@@ -489,27 +502,16 @@ function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSitt
         </section>
       </div>
 
-      <div className={styles.twoCol}>
-        <section className="card">
-          <p className={styles.cardLabel}>Restrictions</p>
-          <dl className={styles.kv}>
-            <dt>Navigation away</dt><dd>{s.navigation || 'track'}</dd>
-            <dt>Copy and paste</dt><dd>{s.copy_paste || 'track'}</dd>
-            <dt>Keystroke logging</dt><dd>{s.log_keystrokes ? 'on' : 'off'}</dd>
-          </dl>
-          <button className="btn-ghost" onClick={() => setTab('settings')}>Settings</button>
-        </section>
-        <section className="card">
-          <p className={styles.cardLabel}>Questions</p>
-          <p className={styles.bodyText}>
-            {plural(exam.questions.length, 'question')}: {Object.entries(byType).map(([t, n]) => `${n} ${typeLabel[t] || t}`).join(', ')}.
-            {attachmentCount(exam) ? ` ${plural(attachmentCount(exam), 'attachment')}.` : ''}
-            {calculators ? ` Calculator on ${plural(calculators, 'question')}.` : ''}
-            {exam.time_limit > 0 ? ` ${exam.time_limit} minutes.` : ' No time limit.'}
-          </p>
-          <button className="btn-ghost" onClick={onPreview}>Preview as a student</button>
-        </section>
-      </div>
+      <section className="card">
+        <p className={styles.cardLabel}>Questions</p>
+        <p className={styles.bodyText}>
+          {plural(exam.questions.length, 'question')}: {Object.entries(byType).map(([t, n]) => `${n} ${typeLabel[t] || t}`).join(', ')}.
+          {attachmentCount(exam) ? ` ${plural(attachmentCount(exam), 'attachment')}.` : ''}
+          {calculators ? ` Calculator on ${plural(calculators, 'question')}.` : ''}
+          {exam.time_limit > 0 ? ` ${exam.time_limit} minutes.` : ' No time limit.'}
+        </p>
+        <button className="btn-ghost" onClick={onPreview}>Preview as a student</button>
+      </section>
     </div>
   )
 }
@@ -540,11 +542,11 @@ function LivePanel({ exam, mon, setParam }) {
                   {s.savedAt && !s.submitted && <span className={styles.studentIp}>answers saved {clock(s.savedAt)}</span>}
                 </span>
                 <div className={styles.studentBadges}>
-                  {s.violations > 0 && <span className="badge badge-yellow">⚠️ {plural(s.violations, 'violation')}</span>}
-                  {s.notes > 0 && <span className="badge badge-blue">📋 {s.notes} copy/paste</span>}
-                  {s.briefExits > 0 && <span className="badge badge-blue">↩ {plural(s.briefExits, 'brief exit')}</span>}
-                  {s.envFlags > 0 && <span className="badge badge-yellow">🖥 {plural(s.envFlags, 'environment flag')}</span>}
-                  {s.paused && !s.submitted && <span className="badge badge-yellow">⏸️ On break</span>}
+                  {s.violations > 0 && <span className="badge badge-yellow"><Icon.warning size={12} /> {plural(s.violations, 'violation')}</span>}
+                  {s.notes > 0 && <span className="badge badge-blue"><Icon.clipboard size={12} /> {s.notes} copy/paste</span>}
+                  {s.briefExits > 0 && <span className="badge badge-blue"><Icon.back size={12} /> {plural(s.briefExits, 'brief exit')}</span>}
+                  {s.envFlags > 0 && <span className="badge badge-yellow"><Icon.monitor size={12} /> {plural(s.envFlags, 'environment flag')}</span>}
+                  {s.paused && !s.submitted && <span className="badge badge-yellow"><Icon.pause size={12} /> On break</span>}
                   {s.submitted
                     ? <span className="badge badge-green">Submitted</span>
                     : s.connected
@@ -559,7 +561,7 @@ function LivePanel({ exam, mon, setParam }) {
                     <button className="btn-ghost" style={small} onClick={() => act('hand-in', s.name, `Hand in the answers ${s.name} had saved at ${clock(s.savedAt)}?\n\nIf they reconnect and submit themselves, their own submission replaces it.`)}>Hand in saved answers</button>
                   )}
                   {!s.submitted && mon.isCurrentSitting && (
-                    <button className="btn-ghost" style={{ padding: '0.2rem 0.6rem', fontSize: '0.8125rem' }} onClick={() => mon.togglePause(s.name, !s.paused)}>
+                    <button className="btn-ghost" style={small} onClick={() => mon.togglePause(s.name, !s.paused)}>
                       {s.paused ? 'Resume' : 'Pause'}
                     </button>
                   )}
@@ -570,22 +572,22 @@ function LivePanel({ exam, mon, setParam }) {
         </section>
         <section>
           <h2 className={styles.h2}>Activity Log</h2>
-          <div className={styles.logBox}>
+          {/* With keystroke logging on, reading every line out would never stop. */}
+          <div className={styles.logBox} role="log" aria-label="Activity log" aria-live={exam.settings?.log_keystrokes ? 'off' : 'polite'} tabIndex={0}>
             {mon.log.length === 0 && <p className={styles.empty}>No activity yet</p>}
-            {mon.log.map(l => (
-              <div key={l.id} className={`${styles.logRow} ${styles[`log_${l.type}`] || ''}`}>
-                <span className={styles.logTime}>{l.time}</span>
-                <div className={styles.logMessage}>
-                  {l.type === 'warn' && '⚠️ '}
-                  {l.type === 'note' && '📋 '}
-                  {l.type === 'ok' && '✅ '}
-                  {l.type === 'keystroke' && '⌨️ '}
-                  {l.type === 'env' && '🖥 '}
-                  {l.msg}
-                  <PasteText text={l.pasteText} />
+            {mon.log.map(l => {
+              const LogIcon = LOG_ICON[l.type]
+              return (
+                <div key={l.id} className={`${styles.logRow} ${styles[`log_${l.type}`] || ''}`}>
+                  <span className={styles.logTime}>{l.time}</span>
+                  <div className={styles.logMessage}>
+                    {LogIcon && <><LogIcon size={14} /> </>}
+                    {l.msg}
+                    <PasteText text={l.pasteText} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </section>
       </div>
@@ -689,7 +691,7 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
               {cols.map((q, i) => <th key={q.id} className={styles.wideOnly} title={q.text}>Q{i + 1}</th>)}
               <th>Attention</th>
               <th className={styles.wideOnly}>Submitted</th>
-              <th></th>
+              <th><span className="sr-only">Answers</span></th>
             </tr>
           </thead>
           <tbody>
@@ -771,7 +773,7 @@ function SittingsPanel({ mon, setParam }) {
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
-            <tr><th>Sitting</th><th>Started</th><th>Ended</th><th>Students</th><th>Submissions</th><th></th></tr>
+            <tr><th>Sitting</th><th>Started</th><th>Ended</th><th>Students</th><th>Submissions</th><th><span className="sr-only">Results</span></th></tr>
           </thead>
           <tbody>
             {mon.sessions.length === 0 && <tr><td colSpan={6} className={styles.empty}>No sittings yet.</td></tr>}
@@ -845,14 +847,19 @@ function QrDialog({ exam, onClose }) {
       .catch(() => { if (alive) setSrc('') })
     return () => { alive = false }
   }, [url])
+  // A native modal dialog: it keeps focus inside, closes on Escape, and gives
+  // focus back to the button that opened it.
+  const ref = useRef(null)
+  useEffect(() => { if (!ref.current.open) ref.current.showModal() }, [])
+  const close = () => ref.current.close()
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.dialog} role="dialog" aria-label="Join by QR code" onClick={e => e.stopPropagation()}>
+    <dialog ref={ref} className={styles.dialog} aria-label="Join by QR code" onClose={onClose} onClick={e => { if (e.target === ref.current) close() }}>
+      <div className={styles.dialogBody}>
         {src ? <img src={src} alt={`QR code for ${url}`} className={styles.qr} /> : <div className={styles.qr} />}
         <div className={styles.qrCode}>{exam.code}</div>
         <p className={styles.qrUrl}>{url}</p>
-        <button className="btn-primary" onClick={onClose}>Close</button>
+        <button className="btn-primary" onClick={close}>Close</button>
       </div>
-    </div>
+    </dialog>
   )
 }
