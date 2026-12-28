@@ -27,7 +27,7 @@ export default function SubmissionDetail({ sub, exam, events, onGrade, onNext })
           return (
             <div
               key={q.id}
-              className={`${styles.answerRow} ${isCorrect === true ? styles.answerCorrect : isCorrect === false ? styles.answerWrong : ''}`}
+              className={styles.answerRow}
             >
               <div className={styles.answerMeta}>
                 <span className={styles.answerQNum}>Q{qi + 1}</span>

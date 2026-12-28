@@ -21,7 +21,7 @@ const MAX_QUESTION_COLUMNS = 6
 const letter = i => String.fromCharCode(65 + i)
 const wordCount = text => String(text || '').trim().split(/\s+/).filter(Boolean).length
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
-const clock = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const when = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 // Stored submissions carry unix seconds; live ones carry milliseconds.
 const submittedMs = sub => (sub.submitted_at > 1e12 ? sub.submitted_at : sub.submitted_at * 1000)
@@ -31,26 +31,9 @@ function attachmentCount(exam) {
   return exam.questions.reduce((n, q) => n + (q.image ? 1 : 0) + (q.pdf ? 1 : 0), 0)
 }
 
-function metaLine(exam) {
-  const s = exam.settings || {}
-  const parts = [
-    plural(exam.questions.length, 'question'),
-    exam.time_limit > 0 ? `${exam.time_limit} min` : 'No time limit',
-    `Navigation: ${s.navigation || 'track'}`,
-    `Copy/paste: ${s.copy_paste || 'track'}`,
-    `Keystrokes: ${s.log_keystrokes ? 'on' : 'off'}`,
-  ]
-  const att = attachmentCount(exam)
-  if (att) parts.push(plural(att, 'attachment'))
-  return parts.join(' · ')
-}
-
-// Live badges and log lines share these.
-const LOG_ICON = { warn: Icon.warning, note: Icon.clipboard, ok: Icon.check, keystroke: Icon.keyboard, env: Icon.monitor }
-
 // Moves focus between the items of a menu or tab strip with the given keys.
 function moveFocus(e, selector, [prev, next]) {
-  const items = [...e.currentTarget.querySelectorAll(selector)]
+  const items = [...e.currentTarget.querySelectorAll(selector)].filter(el => el.offsetParent)
   const i = items.indexOf(document.activeElement)
   const to = { [prev]: i - 1, [next]: i + 1, Home: 0, End: items.length - 1 }[e.key]
   if (to === undefined || i === -1) return null
@@ -71,6 +54,21 @@ export default function TeacherDashboard() {
   const [filter, setFilter] = useState('all')
   const [showArchived, setShowArchived] = useState(false)
   const [live, setLive] = useState({})       // exam id -> counts from the open detail
+  // On narrow screens the exam list opens over the page from a button.
+  const [listOpen, setListOpen] = useState(false)
+  const listRef = useRef(null)
+  const switcher = useRef(null)
+  useEffect(() => {
+    if (!listOpen) return
+    listRef.current?.querySelector('button')?.focus()
+    // Turning a tablet can make room for both, and then nothing is covered.
+    const wide = window.matchMedia('(min-width: 901px)')
+    const close = () => setListOpen(false)
+    wide.addEventListener('change', close)
+    return () => wide.removeEventListener('change', close)
+  }, [listOpen])
+  useEffect(() => { setListOpen(false) }, [selectedId])
+  const closeList = () => { setListOpen(false); setTimeout(() => switcher.current?.focus(), 0) }
 
   const refreshExams = useCallback(() => (
     fetch('/api/exams', { headers: authHeaders() })
@@ -127,110 +125,119 @@ export default function TeacherDashboard() {
     if (e.is_active) {
       const bits = [`${s.joined || 0} in`, `${s.submitted || 0} submitted`]
       if (s.violators) bits.push(`${plural(s.violators, 'student')} with violations`)
-      return `${e.code} · ${bits.join(' · ')}`
+      return bits.join(' · ')
     }
-    return `${e.code} · ${s.submitted || 0} submitted · ${plural(s.sittings || 1, 'sitting')}`
+    return `${s.submitted || 0} submitted · ${plural(s.sittings || 1, 'sitting')}`
   }
 
   return (
-    <div className={styles.wrap}>
-      <header className={styles.header}>
-        <div className={styles.headerLeft}>
-          <Link className={styles.logo} to="/">ExamLock</Link>
-          <span className={styles.role}>Teacher</span>
-          <span className={styles.teacherName}>{teacher?.name}</span>
+    <div className={styles.split}>
+      <aside
+        ref={listRef}
+        className={`${styles.list} ${listOpen || (exams && !selected) ? styles.listOpen : ''}`}
+        aria-label="Exams"
+        onKeyDown={e => { if (listOpen && e.key === 'Escape') closeList() }}
+      >
+        <div className={styles.listHead}>
+          <Link className={styles.logo} to="/">Exam<span>Lock</span></Link>
+          {listOpen && <button className={`${styles.iconBtn} ${styles.narrowOnly}`} aria-label="Close exam list" onClick={closeList}><Icon.close /></button>}
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button className="btn-ghost" onClick={() => nav('/teacher/exam/new')}>+ New Exam</button>
-          <button className="btn-ghost" onClick={() => { logout(); nav('/') }}>Log out</button>
-        </div>
-      </header>
-
-      <div className={styles.split}>
-        <aside className={styles.list} aria-label="Exams">
-          <div className={styles.listTools}>
-            <label className={styles.search}>
-              <Icon.search />
-              <input
-                type="search"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Search exams"
-                aria-label="Search exams"
-              />
-            </label>
-            <div className={styles.chips}>
-              {[['all', 'All'], ['open', 'Open'], ['closed', 'Closed']].map(([key, label]) => (
-                <button
-                  key={key}
-                  className={`${styles.chip} ${filter === key ? styles.chipActive : ''}`}
-                  aria-pressed={filter === key}
-                  onClick={() => setFilter(key)}
-                >
-                  {label} {counts[key]}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={styles.rows}>
-            {exams === null && <p className={styles.listEmpty}>Loading...</p>}
-            {exams !== null && visible.length === 0 && (
-              <p className={styles.listEmpty}>
-                {pool.length === 0 ? (showArchived ? 'No archived exams.' : 'No exams yet.') : 'No exams match.'}
-              </p>
-            )}
-            {visible.map(e => (
-              <Link
-                key={e.id}
-                to={`/teacher/exam/${e.id}`}
-                className={`${styles.row} ${e.id === selectedId ? styles.rowActive : ''}`}
-                aria-current={e.id === selectedId ? 'true' : undefined}
-              >
-                <div className={styles.rowTop}>
-                  <span className={styles.rowTitle}>{e.title}</span>
-                  {e.is_active
-                    ? <span className={styles.rowOpen}><span className={styles.dot} />Open</span>
-                    : <span className={styles.rowClosed}>Closed</span>}
-                </div>
-                <span className={styles.rowMeta}>{rowSummary(e)}</span>
-              </Link>
-            ))}
-          </div>
-
-          <div className={styles.listFoot}>
-            {showArchived
-              ? <button className={styles.linkBtn} onClick={() => setShowArchived(false)}>Back to current exams</button>
-              : <span>{plural(archivedCount, 'archived exam')} · <button className={styles.linkBtn} onClick={() => setShowArchived(true)} disabled={!archivedCount}>Show</button></span>}
-            <Link className={styles.changelog} to="/changelog">Changelog</Link>
-          </div>
-        </aside>
-
-        <section className={styles.detail}>
-          {exams !== null && exams.length === 0 && (
-            <div className={`card ${styles.emptyCard}`}>
-              <p>Create an exam to get a join code for your class.</p>
-              <button className="btn-primary" onClick={() => nav('/teacher/exam/new')}>Create Exam</button>
-            </div>
-          )}
-          {selected && (
-            <ExamDetail
-              key={selected.id}
-              exam={selected}
-              tab={tab}
-              sessionParam={sessionParam}
-              setParam={setParam}
-              refreshExams={refreshExams}
-              onLive={onLive}
+        <div className={styles.listTools}>
+          <button className="btn-ghost" onClick={() => nav('/teacher/exam/new')}><Icon.plus /> New Exam</button>
+          <label className={styles.search}>
+            <Icon.search />
+            <input
+              type="search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search exams"
+              aria-label="Search exams"
             />
+          </label>
+          <Segments
+            label="Which exams"
+            value={filter}
+            onChange={setFilter}
+            options={[['all', 'All', counts.all], ['open', 'Open', counts.open], ['closed', 'Closed', counts.closed]]}
+          />
+        </div>
+
+        <div className={styles.rows}>
+          {exams === null && <p className={styles.listEmpty}>Loading...</p>}
+          {exams !== null && visible.length === 0 && (
+            <p className={styles.listEmpty}>
+              {pool.length === 0 ? (showArchived ? 'No archived exams.' : 'No exams yet.') : 'No exams match.'}
+            </p>
           )}
-        </section>
-      </div>
+          {visible.map(e => (
+            <Link
+              key={e.id}
+              to={`/teacher/exam/${e.id}`}
+              className={`${styles.row} ${e.id === selectedId ? styles.rowActive : ''}`}
+              onClick={() => setListOpen(false)}
+              aria-current={e.id === selectedId ? 'true' : undefined}
+            >
+              <span className={styles.rowTitle}>{e.title}</span>
+              <span className={styles.rowMeta}>
+                {e.code}
+                {e.is_active ? <span className={`${styles.status} ${styles.status_open}`}>Open</span> : <span>Closed</span>}
+              </span>
+              <span className={styles.rowMeta}>{rowSummary(e)}</span>
+            </Link>
+          ))}
+        </div>
+
+        <div className={styles.listFoot}>
+          {showArchived
+            ? <button className={styles.linkBtn} onClick={() => setShowArchived(false)}>Back to current exams</button>
+            : archivedCount > 0 && <span>{plural(archivedCount, 'archived exam')} <button className={styles.linkBtn} onClick={() => setShowArchived(true)}>Show</button></span>}
+          <Link className={styles.changelog} to="/changelog">Changelog</Link>
+          <div className={styles.account}>
+            <span>{teacher?.name}</span>
+            <button className={styles.linkBtn} onClick={() => { logout(); nav('/') }}>Log out</button>
+          </div>
+        </div>
+      </aside>
+
+      <section className={styles.detail} inert={listOpen}>
+        {exams !== null && exams.length === 0 && (
+          <div className={`card ${styles.emptyCard}`}>
+            <p>Create an exam to get a join code for your class.</p>
+            <button className="btn-primary" onClick={() => nav('/teacher/exam/new')}>Create Exam</button>
+          </div>
+        )}
+        {selected && (
+          <ExamDetail
+            key={selected.id}
+            exam={selected}
+            tab={tab}
+            sessionParam={sessionParam}
+            setParam={setParam}
+            refreshExams={refreshExams}
+            onLive={onLive}
+            switcher={switcher}
+            onSwitch={() => setListOpen(true)}
+          />
+        )}
+      </section>
     </div>
   )
 }
 
-function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive }) {
+// One choice out of a few, each with its count.
+function Segments({ label, value, onChange, options, className = '' }) {
+  return (
+    <div className={`${styles.segments} ${className}`} role="group" aria-label={label}>
+      {options.map(([key, text, count]) => (
+        <button key={key} className={styles.segment} aria-pressed={value === key} onClick={() => onChange(key)}>
+          {text} <span>{count}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive, switcher, onSwitch }) {
   const nav = useNavigate()
   const { authHeaders } = useAuth()
   const mon = useExamMonitor({ exam, sessionParam })
@@ -248,7 +255,7 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
     return () => clearTimeout(t)
   }, [notice])
 
-  useEffect(() => { if (menuOpen) menuRef.current?.querySelector('button')?.focus() }, [menuOpen])
+  useEffect(() => { if (menuOpen) [...menuRef.current.querySelectorAll('button')].find(b => b.offsetParent)?.focus() }, [menuOpen])
   function onMenuKey(e) {
     if (e.key === 'Escape' || e.key === 'Tab') {
       if (e.key === 'Escape') e.preventDefault()
@@ -336,30 +343,34 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
       <div role="status" className={styles.noticeSlot}>{notice && <div className={styles.notice}>{notice}</div>}</div>
 
       <div className={styles.detailHead}>
-        <div className={styles.detailTitle}>
-          <div className={styles.titleRow}>
-            <h1>{exam.title}</h1>
-            {exam.is_archived
-              ? <span className="badge badge-yellow">Archived</span>
-              : exam.is_active
-                ? <span className={styles.badgeOpen}><span className={styles.dot} />Open{currentSittingNo && mon.isCurrentSitting ? ` · sitting ${currentSittingNo}` : ''}</span>
-                : <span className={styles.badgeClosed}>Closed</span>}
-            {!mon.isCurrentSitting && <span className={styles.badgeClosed}>Past sitting</span>}
-          </div>
-          <span className={styles.meta}>{metaLine(exam)}</span>
+        <div className={styles.titleRow}>
+          <h1>{exam.title}</h1>
+          <button ref={switcher} className={`${styles.switcher} ${styles.narrowOnly}`} aria-label="Switch exam" onClick={onSwitch}><Icon.chevron size={18} /></button>
         </div>
 
-        <div className={styles.detailActions}>
+        <div className={styles.titleStatus}>
+          {exam.is_archived
+            ? <span className={styles.status}>Archived</span>
+            : exam.is_active
+              ? <span className={`${styles.status} ${styles.status_open}`}>Open{mon.sessions.length > 1 && currentSittingNo && mon.isCurrentSitting ? <span className={styles.wideOnly}>, sitting {currentSittingNo}</span> : null}</span>
+              : <span className={styles.status}>Closed</span>}
+          {!mon.isCurrentSitting && <span className={styles.status}>Past sitting</span>}
+        </div>
+
+        <div className={styles.codeRow}>
+          <span className={styles.codeLabel}>Join code</span>
           <span className={styles.codeChip}>{exam.code}</span>
           <button className={styles.iconBtn} aria-label="Copy join code" title="Copy join code" onClick={() => copyText(exam.code, 'Code')}><Icon.copy /></button>
           <button className={styles.iconBtn} aria-label="Show QR code for students" title="Show QR code" onClick={() => setQrOpen(true)}><Icon.qr /></button>
-          <span className={styles.vr} />
-          <button className="btn-ghost" onClick={() => nav(`/teacher/exam/${exam.id}/preview`)}>Preview</button>
-          <button className="btn-ghost" onClick={() => nav(`/teacher/exam/${exam.id}/edit`)}>Edit</button>
+        </div>
+
+        <div className={`${styles.detailActions} ${exam.is_active && !exam.is_archived ? '' : styles.detailActionsRow}`}>
+          <button className={`btn-ghost ${styles.wideOnly}`} onClick={() => nav(`/teacher/exam/${exam.id}/preview`)}>Preview</button>
+          <button className={`btn-ghost ${styles.wideOnly}`} onClick={() => nav(`/teacher/exam/${exam.id}/edit`)}>Edit</button>
           {exam.is_archived
             ? <button className="btn-ghost" onClick={() => setArchived(false)} disabled={busy}>Unarchive</button>
             : exam.is_active
-              ? <button className={styles.closeBtn} onClick={toggleActive} disabled={busy}>Close Exam</button>
+              ? <button className={`btn-ghost ${styles.wideOnly}`} onClick={toggleActive} disabled={busy}>Close Exam</button>
               : <button className="btn-primary" onClick={toggleActive} disabled={busy}>Open Exam</button>}
           <div className={styles.menuWrap}>
             <button ref={menuButton} className={styles.iconBtn} aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}><Icon.more /></button>
@@ -367,6 +378,10 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
               <>
                 <div className={styles.menuBackdrop} onClick={() => setMenuOpen(false)} />
                 <div ref={menuRef} className={styles.menu} role="menu" aria-label="More actions" onKeyDown={onMenuKey}>
+                  <button role="menuitem" className={styles.narrowOnly} onClick={() => nav(`/teacher/exam/${exam.id}/preview`)}><Icon.file />Preview</button>
+                  <button role="menuitem" className={styles.narrowOnly} onClick={() => nav(`/teacher/exam/${exam.id}/edit`)}><Icon.edit />Edit</button>
+                  {Boolean(exam.is_active) && !exam.is_archived && <button role="menuitem" className={styles.narrowOnly} onClick={() => { setMenuOpen(false); toggleActive() }}><Icon.block />Close Exam</button>}
+                  <div className={`${styles.menuRule} ${styles.narrowOnly}`} />
                   <button role="menuitem" onClick={duplicate}><Icon.copy />Duplicate exam</button>
                   <button role="menuitem" onClick={() => { setMenuOpen(false); mon.exportCsv() }} disabled={!mon.submissions.length}><Icon.download />Export CSV</button>
                   <button role="menuitem" onClick={newCode}><Icon.refresh />New join code</button>
@@ -395,8 +410,8 @@ function ExamDetail({ exam, tab, sessionParam, setParam, refreshExams, onLive })
             onClick={() => setTab(t.key)}
           >
             {t.label}
-            {t.key === 'live' && Boolean(exam.is_active) && mon.isCurrentSitting && <span className={styles.tabLive}><span className={styles.dot} />{tabCount.live}</span>}
-            {t.key === 'submissions' && <span className={styles.tabCount}>{tabCount.submissions}</span>}
+            {t.key === 'live' && Boolean(exam.is_active) && mon.isCurrentSitting && <span className={`${styles.status} ${styles.status_open} ${styles.wideOnly}`}>{tabCount.live}</span>}
+            {t.key === 'submissions' && tabCount.submissions > 0 && <span className={styles.tabCount}>{tabCount.submissions}</span>}
             {t.key === 'sittings' && mon.sessions.length > 1 && <span className={styles.tabCount}>{tabCount.sittings}</span>}
           </button>
         ))}
@@ -516,81 +531,149 @@ function OverviewPanel({ exam, mon, onQr, onCopy, onPreview, setTab, currentSitt
   )
 }
 
+// What a student is doing right now: a key for the colour, and the word.
+function liveStatus(s) {
+  if (s.submitted) return ['sent', 'Submitted']
+  if (!s.connected) return ['off', 'Disconnected']
+  if (s.paused) return ['rest', 'On break']
+  return ['busy', 'In progress']
+}
+
+// 0 lost their connection, 1 has something to check, 2 needs nothing.
+function urgency(s) {
+  if (s.submitted) return 2
+  if (!s.connected) return 0
+  return s.violations || s.envFlags || s.notes ? 1 : 2
+}
+
+function liveNote(s, lostAt) {
+  const off = !s.submitted && !s.connected
+  return [
+    off && s.released && 'May rejoin from any device',
+    off && !s.released && lostAt && `Lost connection at ${clock(lostAt)}`,
+    off && s.paused && 'on break',
+    s.violations > 0 && plural(s.violations, 'violation'),
+    s.briefExits > 0 && plural(s.briefExits, 'brief exit'),
+    s.envFlags > 0 && plural(s.envFlags, 'environment flag'),
+    s.notes > 0 && `${s.notes} copy/paste`,
+  ].filter(Boolean).join(', ')
+}
+
+const LIVE_FILTERS = {
+  all: () => true,
+  look: s => urgency(s) < 2,
+  busy: s => liveStatus(s)[0] === 'busy',
+  rest: s => !s.submitted && s.paused,
+  sent: s => s.submitted,
+}
+
 function LivePanel({ exam, mon, setParam }) {
-  const small = { padding: '0.2rem 0.6rem', fontSize: '0.8125rem' }
+  const [filter, setFilter] = useState('all')
+  // Students who need a look come first. While the teacher is pointing at the
+  // list the order is held, so a row never moves out from under a click.
+  const [held, setHeld] = useState(null)
+  const rank = s => held?.get(s.name) ?? urgency(s)
+  const hold = () => setHeld(h => h || new Map(mon.students.map(s => [s.name, urgency(s)])))
+  const letGo = e => { if (!e.currentTarget.querySelector(':focus-visible')) setHeld(null) }
+
+  const lostAt = useMemo(() => Object.fromEntries(mon.events.filter(e => e.type === 'disconnected').map(e => [e.student_name, e.at])), [mon.events])
+  const sentAt = useMemo(() => Object.fromEntries(mon.submissions.map(s => [s.student_name, submittedMs(s)])), [mon.submissions])
+
   async function act(action, name, question) {
     if (!confirm(question)) return
     const error = await mon.studentAction(action, name)
     if (error) alert(`That did not work: ${error}`)
   }
+
+  const shown = mon.students
+    .filter(s => (filter === 'look' ? rank(s) < 2 : LIVE_FILTERS[filter](s)))
+    .sort((a, b) => rank(a) - rank(b))
+  const flagged = shown.filter(s => rank(s) < 2)
+  const others = shown.filter(s => rank(s) === 2)
+  const count = key => mon.students.filter(LIVE_FILTERS[key]).length
+
+  function row(s) {
+    const [kind, word] = liveStatus(s)
+    const note = liveNote(s, lostAt[s.name])
+    const off = kind === 'off'
+    const time = s.submitted ? sentAt[s.name] : s.savedAt
+    return (
+      <li key={s.name} className={`${styles.studentRow} ${urgency(s) < 2 ? styles.studentFlagged : ''}`}>
+        <span className={styles.studentName}>
+          {s.name}
+          {s.ip && <span className={styles.studentIp}>{s.ip}</span>}
+        </span>
+        <span className={`${styles.status} ${styles[`status_${kind}`]}`}>{word}</span>
+        <span className={styles.studentSaved}>{time ? <><span className="sr-only">{s.submitted ? 'handed in at ' : 'answers saved at '}</span>{clock(time)}</> : null}</span>
+        <div className={styles.studentMore}>
+          {note && <span className={`${styles.studentNote} ${off ? styles.studentNoteOff : ''}`}>{note}</span>}
+          {!s.submitted && mon.isCurrentSitting && (
+            <button className={urgency(s) < 2 || s.paused ? 'btn-ghost' : styles.quietBtn} aria-label={`${s.paused ? 'Resume' : 'Pause'} ${s.name}`} onClick={() => mon.togglePause(s.name, !s.paused)}>
+              {s.paused ? 'Resume' : 'Pause'}
+            </button>
+          )}
+          {off && <span className={styles.studentRescue}>
+            {s.savedAt && (
+              <button className="btn-primary" onClick={() => act('hand-in', s.name, `Hand in the answers ${s.name} had saved at ${clock(s.savedAt)}?\n\nIf they reconnect and submit themselves, their own submission replaces it.`)}>Hand in saved answers</button>
+            )}
+            {!s.released && Boolean(exam.is_active) && mon.isCurrentSitting && (
+              <button className="btn-ghost" onClick={() => act('release', s.name, `Let ${s.name} continue on another device?\n\nThe next device to join as “${s.name}” gets their saved answers and remaining time.`)}>Allow new device</button>
+            )}
+          </span>}
+        </div>
+      </li>
+    )
+  }
+
   return (
-    <div className={styles.stack}>
-      <div className={styles.joinBox}>
-        <p>Students go to <strong>{window.location.origin}/student</strong> and enter code <strong>{exam.code}</strong></p>
-        <SittingPicker mon={mon} setParam={setParam} />
-      </div>
-      <div className={styles.liveGrid}>
-        <section>
-          <h2 className={styles.h2}>Live Students ({mon.students.length})</h2>
-          <div className={styles.studentList}>
-            {mon.students.length === 0 && <p className={styles.empty}>Waiting for students to join...</p>}
-            {mon.students.map(s => (
-              <div key={s.name} className={styles.studentRow}>
-                <span className={styles.studentName}>
-                  {s.name}
-                  {s.ip && <span className={styles.studentIp}>{s.ip}</span>}
-                  {s.savedAt && !s.submitted && <span className={styles.studentIp}>answers saved {clock(s.savedAt)}</span>}
-                </span>
-                <div className={styles.studentBadges}>
-                  {s.violations > 0 && <span className="badge badge-yellow"><Icon.warning size={12} /> {plural(s.violations, 'violation')}</span>}
-                  {s.notes > 0 && <span className="badge badge-blue"><Icon.clipboard size={12} /> {s.notes} copy/paste</span>}
-                  {s.briefExits > 0 && <span className="badge badge-blue"><Icon.back size={12} /> {plural(s.briefExits, 'brief exit')}</span>}
-                  {s.envFlags > 0 && <span className="badge badge-yellow"><Icon.monitor size={12} /> {plural(s.envFlags, 'environment flag')}</span>}
-                  {s.paused && !s.submitted && <span className="badge badge-yellow"><Icon.pause size={12} /> On break</span>}
-                  {s.submitted
-                    ? <span className="badge badge-green">Submitted</span>
-                    : s.connected
-                      ? <span className="badge badge-blue">In Progress</span>
-                      : <span className="badge badge-red">Disconnected</span>}
-                  {!s.submitted && !s.connected && exam.is_active && mon.isCurrentSitting && (
-                    s.released
-                      ? <span className="badge badge-yellow">May rejoin from any device</span>
-                      : <button className="btn-ghost" style={small} onClick={() => act('release', s.name, `Let ${s.name} continue on another device?\n\nThe next device to join as “${s.name}” gets their saved answers and remaining time.`)}>Allow new device</button>
-                  )}
-                  {!s.submitted && !s.connected && s.savedAt && (
-                    <button className="btn-ghost" style={small} onClick={() => act('hand-in', s.name, `Hand in the answers ${s.name} had saved at ${clock(s.savedAt)}?\n\nIf they reconnect and submit themselves, their own submission replaces it.`)}>Hand in saved answers</button>
-                  )}
-                  {!s.submitted && mon.isCurrentSitting && (
-                    <button className="btn-ghost" style={small} onClick={() => mon.togglePause(s.name, !s.paused)}>
-                      {s.paused ? 'Resume' : 'Pause'}
-                    </button>
-                  )}
-                </div>
+    <div className={styles.liveGrid}>
+      <section aria-label="Students" className={styles.students}>
+        {(mon.students.length > 0 || mon.sessions.length > 1) && (
+          <div className={styles.liveTools}>
+            {mon.students.length > 0 && (
+              <Segments
+                className={filter === 'all' ? styles.wideOnly : ''}
+                label="Which students"
+                value={filter}
+                onChange={setFilter}
+                options={[['all', 'Everyone', mon.students.length], ['look', 'Needs a look', count('look')], ['busy', 'In progress', count('busy')], ['rest', 'Break', count('rest')], ['sent', 'Submitted', count('sent')]]}
+              />
+            )}
+            <SittingPicker mon={mon} setParam={setParam} />
+          </div>
+        )}
+        {mon.students.length === 0 ? (
+          <div className={styles.waiting}>
+            <p>Waiting for students to join...</p>
+            <p>They go to <strong>{window.location.origin}/student</strong> and enter code <strong>{exam.code}</strong></p>
+          </div>
+        ) : (
+          <div className={styles.studentList} onPointerEnter={hold} onPointerLeave={letGo} onFocus={e => { if (e.target.matches(':focus-visible')) hold() }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) setHeld(null) }}>
+            <div className={styles.columns} aria-hidden="true"><span>Student</span><span>Status</span><span>Saved</span></div>
+            {flagged.length > 0 && <><h2 className={styles.groupTitle}>Needs a look</h2><ul>{flagged.map(row)}</ul></>}
+            {others.length > 0 && <>{flagged.length > 0 && <h2 className={styles.groupTitle}>Everyone else</h2>}<ul>{others.map(row)}</ul></>}
+            {shown.length === 0 && <p className={styles.empty}>No students here right now.</p>}
+          </div>
+        )}
+      </section>
+
+      {/* With keystroke logging on, reading every line out would never stop. */}
+      <section className={styles.activity}>
+        <h2>Activity</h2>
+        <div className={styles.logBox} role="log" aria-label="Activity log" aria-live={exam.settings?.log_keystrokes ? 'off' : 'polite'} tabIndex={0}>
+          {mon.log.length === 0 && <p className={styles.hint}>No activity yet</p>}
+          {mon.log.map(l => (
+            <div key={l.id} className={`${styles.logRow} ${styles[`log_${l.type}`] || ''}`}>
+              {/* Seconds are in the tooltip. */}
+              <span className={styles.logTime} title={l.time}>{l.time.replace(/^(\d+:\d+):\d+/, '$1')}</span>
+              <div className={styles.logMessage}>
+                {l.msg}
+                <PasteText text={l.pasteText} />
               </div>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h2 className={styles.h2}>Activity Log</h2>
-          {/* With keystroke logging on, reading every line out would never stop. */}
-          <div className={styles.logBox} role="log" aria-label="Activity log" aria-live={exam.settings?.log_keystrokes ? 'off' : 'polite'} tabIndex={0}>
-            {mon.log.length === 0 && <p className={styles.empty}>No activity yet</p>}
-            {mon.log.map(l => {
-              const LogIcon = LOG_ICON[l.type]
-              return (
-                <div key={l.id} className={`${styles.logRow} ${styles[`log_${l.type}`] || ''}`}>
-                  <span className={styles.logTime}>{l.time}</span>
-                  <div className={styles.logMessage}>
-                    {LogIcon && <><LogIcon size={14} /> </>}
-                    {l.msg}
-                    <PasteText text={l.pasteText} />
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      </div>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   )
 }
@@ -700,7 +783,7 @@ function SubmissionsPanel({ exam, mon, setParam, setTab }) {
             )}
             {rows.map(r => (
               <React.Fragment key={r.sub.student_name}>
-                <tr ref={open === r.sub.student_name ? openRow : null} className={`${styles.trStudent} ${r.attention ? styles.trAttention : ''}`}>
+                <tr ref={open === r.sub.student_name ? openRow : null} className={styles.trStudent}>
                   <td>
                     <div className={styles.cellName}>{r.sub.student_name}</div>
                     {r.sub.ip && <div className={styles.cellIp}>{r.sub.ip}</div>}
@@ -773,17 +856,20 @@ function SittingsPanel({ mon, setParam }) {
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
-            <tr><th>Sitting</th><th>Started</th><th>Ended</th><th>Students</th><th>Submissions</th><th><span className="sr-only">Results</span></th></tr>
+            <tr><th>Sitting</th><th>Started</th><th className={styles.wideOnly}>Ended</th><th className={styles.wideOnly}>Students</th><th className={styles.wideOnly}>Submissions</th><th><span className="sr-only">Results</span></th></tr>
           </thead>
           <tbody>
             {mon.sessions.length === 0 && <tr><td colSpan={6} className={styles.empty}>No sittings yet.</td></tr>}
             {mon.sessions.map((s, i) => (
               <tr key={s.id} className={s.id === mon.sid ? styles.trSelected : ''}>
-                <td><strong>Sitting {total - i}</strong>{s.is_current && <span className={styles.badgeOpenSmall}>current</span>}</td>
-                <td className={styles.cellMuted}>{when(s.started_at)}</td>
-                <td className={styles.cellMuted}>{s.ended_at ? when(s.ended_at) : (s.is_current ? 'still open' : 'not recorded')}</td>
-                <td>{s.student_count}</td>
-                <td>{s.submission_count}</td>
+                <td>
+                  <span className={styles.badgeRow}><strong>Sitting {total - i}</strong>{s.is_current && <span className={`${styles.status} ${styles.status_open}`}>current</span>}</span>
+                  <span className={`${styles.cellMuted} ${styles.narrowOnly}`}>{plural(s.student_count, 'student')}, {s.submission_count} submitted</span>
+                </td>
+                <td className={styles.cellMuted}>{when(s.started_at)}{s.ended_at && <span className={styles.narrowOnly}>Ended {when(s.ended_at)}</span>}</td>
+                <td className={`${styles.cellMuted} ${styles.wideOnly}`}>{s.ended_at ? when(s.ended_at) : (s.is_current ? 'still open' : 'not recorded')}</td>
+                <td className={styles.wideOnly}>{s.student_count}</td>
+                <td className={styles.wideOnly}>{s.submission_count}</td>
                 <td style={{ textAlign: 'right' }}>
                   <button className={styles.linkBtn} onClick={() => setParam({ session: s.is_current ? null : s.id, tab: 'submissions' })}>
                     {s.id === mon.sid ? 'Viewing' : 'View'}

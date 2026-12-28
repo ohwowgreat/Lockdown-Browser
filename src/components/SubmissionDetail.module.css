@@ -1,25 +1,19 @@
 .wrap { padding: 1rem 1.25rem 1.25rem; background: var(--surface); }
 
 .section {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 550;
   margin-bottom: 0.75rem;
 }
 
 .answers { display: grid; gap: 0.625rem; }
 
 .answerRow {
-  border-radius: 6px;
-  padding: 0.75rem;
+  border-radius: var(--radius);
+  padding: 0.875rem 1rem;
   border: 1px solid var(--border);
-  background: var(--bg);
 }
 
-.answerCorrect { border-color: #bbf7d0; background: var(--success-light); }
-.answerWrong   { border-color: #fecaca; background: var(--danger-light); }
 
 .answerMeta {
   display: flex;
@@ -28,10 +22,10 @@
   margin-bottom: 0.375rem;
 }
 
-.answerQNum { font-size: 0.75rem; font-weight: 700; color: var(--accent); }
-.answerType { font-size: 0.7rem; color: var(--muted); text-transform: capitalize; }
-.answerMark      { font-size: 0.75rem; font-weight: 600; color: var(--success-text); }
-.answerMarkWrong { font-size: 0.75rem; font-weight: 600; color: var(--danger-text); }
+.answerQNum { font-size: 0.75rem; font-weight: 550; color: var(--accent); }
+.answerType { font-size: 0.75rem; color: var(--muted); text-transform: capitalize; }
+.answerMark      { font-size: 0.75rem; font-weight: 550; color: var(--success-text); }
+.answerMarkWrong { font-size: 0.75rem; font-weight: 550; color: var(--danger-text); }
 
 .answerPoints { margin-left: auto; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -49,8 +43,8 @@
 
 .mcOptions { display: flex; flex-direction: column; gap: 0.25rem; }
 .mcOpt { font-size: 0.8125rem; padding: 0.25rem 0.5rem; border-radius: 4px; color: var(--muted); }
-.mcCorrect { color: var(--success-text); font-weight: 600; }
-.mcChosen  { color: var(--danger-text); font-weight: 600; background: var(--danger-light); border-radius: 4px; }
+.mcCorrect { color: var(--success-text); font-weight: 550; }
+.mcChosen  { color: var(--danger-text); font-weight: 550; background: var(--danger-light); border-radius: 4px; }
 .mcHint    { font-weight: 400; font-size: 0.75rem; color: var(--muted); }
 
 .eventList { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -68,9 +62,5 @@
 
 .eventMsg > svg { vertical-align: -0.125em; }
 
-.event_violation   { background: var(--warning-light); }
-.event_note        { background: var(--accent-light); }
-.event_submitted   { background: var(--success-light); }
-.event_keystrokes  { background: #f5f5f5; font-family: monospace; font-size: 0.75rem; color: var(--muted); }
-.event_brief_exit  { background: var(--bg); color: var(--muted); }
-.event_env         { background: var(--warning-light); }
+.event_violation .eventMsg, .event_env .eventMsg { color: var(--warning-text); }
+.event_keystrokes  { font-family: monospace; font-size: 0.75rem; color: var(--muted); }
