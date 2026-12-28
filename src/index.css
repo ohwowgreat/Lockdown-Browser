@@ -47,9 +47,9 @@ button:active { transform: scale(0.98); }
 button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
 .btn-primary { background: var(--accent); color: white; }
-.btn-primary:hover:not(:disabled) { opacity: 0.9; }
+.btn-primary:hover:not(:disabled) { background: #1d4ed8; }
 .btn-danger { background: var(--danger); color: white; }
-.btn-danger:hover:not(:disabled) { opacity: 0.9; }
+.btn-danger:hover:not(:disabled) { background: var(--danger-text); }
 .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .btn-ghost:hover:not(:disabled) { background: var(--bg); }
 .btn-ghost-danger { background: transparent; color: var(--danger-text); border: 1px solid var(--border); }
@@ -66,6 +66,7 @@ input, textarea, select {
   color: var(--text);
   transition: border-color 0.15s;
 }
+::placeholder { color: var(--muted); opacity: 1; }
 input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 input[type="radio"], input[type="checkbox"] { width: auto; }
 

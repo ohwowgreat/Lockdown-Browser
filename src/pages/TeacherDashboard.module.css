@@ -486,7 +486,8 @@
 
 /* ---- Tables ---- */
 
-.tableWrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; container-type: inline-size; }
+/* Positioned, so the hidden header text scrolls with the table instead of widening the page. */
+.tableWrap { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; container-type: inline-size; }
 /* An open submission is as wide as the visible part of the table. */
 .detailBox { position: sticky; left: 0; width: 100cqw; }
 
