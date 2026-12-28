@@ -43,10 +43,14 @@
   text-align: center;
   text-transform: uppercase;
 }
+/* An example, so it must not look like a code that is already filled in. */
+.codeInput::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: normal; text-transform: none; }
+
+.field input { min-height: 44px; }
 
 .error {
-  font-size: 0.8125rem;
-  color: var(--danger);
+  font-size: 0.875rem;
+  color: var(--danger-text);
   background: var(--danger-light);
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius);
@@ -59,9 +63,4 @@
   margin-top: 0.25rem;
 }
 
-.warning {
-  font-size: 0.75rem;
-  color: var(--muted);
-  text-align: center;
-  line-height: 1.4;
-}
+.rules { font-size: 0.9375rem; line-height: 1.5; }

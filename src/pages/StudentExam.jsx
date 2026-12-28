@@ -1,14 +1,42 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ReactSketchCanvas } from 'react-sketch-canvas'
 import { useLockdown } from '../hooks/useLockdown'
 import { useAutosave } from '../hooks/useAutosave'
 import { useDesmos } from '../hooks/useDesmos'
 import { useAuth } from '../context/AuthContext'
+import { Icon } from '../components/Icon'
 import styles from './StudentExam.module.css'
 
 const SAVE_LABELS = { saving: 'Saving…', saved: '✓ Saved', retrying: 'Not saved online yet, retrying…', refused: 'Not saved' }
 const CALC_LABELS = { scientific: 'Scientific Calculator', graphing: 'Graphing Calculator' }
+
+// A full-screen notice over the exam. Focus moves to the notice (not to its
+// button, so a student who is mid-word does not dismiss it by accident) and
+// goes back to where it was afterwards.
+function ExamOverlay({ className, boxClassName, icon, title, children }) {
+  const boxRef = useRef(null)
+  useLayoutEffect(() => {
+    const before = document.activeElement
+    boxRef.current.focus()
+    return () => { setTimeout(() => { if (before?.isConnected) before.focus({ preventScroll: true }) }, 0) }
+  }, [])
+  return (
+    <div className={className}>
+      <div ref={boxRef} className={boxClassName} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="overlay-title" aria-describedby="overlay-text">
+        {icon}
+        <h2 id="overlay-title">{title}</h2>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// "Not answered yet: question 2." / "questions 2, 5 and 6."
+function unansweredText(numbers) {
+  const list = numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}` : numbers[0]
+  return `Not answered yet: question${numbers.length > 1 ? 's' : ''} ${list}.`
+}
 
 function CalculatorPanel({ type }) {
   const { ready, error } = useDesmos()
@@ -44,9 +72,10 @@ function QuestionCalculator({ type }) {
       <button
         className="btn-ghost"
         onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
         style={{ fontSize: '0.8125rem' }}
       >
-        🧮 {open ? 'Hide' : 'Open'} {CALC_LABELS[type] || 'Calculator'}
+        <Icon.calculator /> {open ? 'Hide' : 'Open'} {CALC_LABELS[type] || 'Calculator'}
       </button>
       {open && <CalculatorPanel type={type} />}
     </div>
@@ -149,6 +178,7 @@ export default function StudentExam() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [submitError, setSubmitError] = useState('')   // the server refused; retrying alone won't help
+  const timeRanOut = useRef(false)                     // the clock handed this in, not the student
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine)
 
   // Where answers are mirrored locally so a dropped connection, refresh, or
@@ -275,13 +305,24 @@ export default function StudentExam() {
     // Exit fullscreen
     if (document.exitFullscreen) document.exitFullscreen()
     sessionStorage.clear()
-    nav('/student/done')
+    nav('/student/done', { state: { timeRanOut: timeRanOut.current } })
   }, [submitting, submitted, sessionId, studentName, studentKey, answers, violations, answersKey, nav])
 
   // Time is up: submit whatever is there.
   useEffect(() => {
-    if (timeLeft === 0 && !submitted && !submitError && !preview) submitExam()
-  }, [timeLeft, submitted, submitError, preview, submitExam])
+    if (timeLeft === 0 && !submitted && !submitError && !preview) {
+      if (!submitting) timeRanOut.current = true
+      submitExam()
+    }
+  }, [timeLeft, submitted, submitting, submitError, preview, submitExam])
+
+  // The warning sits just under the header, whatever height that has right now,
+  // so it never covers the student's name or the timer.
+  const headerRef = useRef(null)
+  const [toastTop, setToastTop] = useState(0)
+  useLayoutEffect(() => {
+    if (warningMsg && headerRef.current) setToastTop(headerRef.current.getBoundingClientRect().bottom + 8)
+  }, [warningMsg, isFullscreen, online, autosave.error])
 
   function setAnswer(qid, value) {
     setAnswers(a => ({ ...a, [qid]: value }))
@@ -295,8 +336,14 @@ export default function StudentExam() {
 
   if (!exam) return null
 
-  const answered = exam.questions.filter(q => answers[q.id] !== undefined && answers[q.id] !== '').length
+  // A cleared drawing is stored as null, so it counts as not answered.
+  const isAnswered = q => answers[q.id] != null && answers[q.id] !== ''
+  const unanswered = exam.questions.flatMap((q, i) => (isAnswered(q) ? [] : [i + 1]))
   const total = exam.questions.length
+  const answered = total - unanswered.length
+  const saveProblem = autosave.status === 'retrying' || autosave.status === 'refused'
+  // While a notice covers the exam, nothing behind it can be reached.
+  const covered = (paused && !preview) || awayBlocked
 
   return (
     <div className={styles.wrap}>
@@ -304,7 +351,7 @@ export default function StudentExam() {
           no submission; answers here are not saved. */}
       {preview && (
         <div className={styles.previewBar}>
-          👁 Preview mode — this is how students see the exam. Nothing is saved or submitted.
+          Preview mode — this is how students see the exam. Nothing is saved or submitted.
           <button className="btn-primary" onClick={() => nav('/teacher')} style={{ marginLeft: '0.75rem', padding: '0.25rem 0.75rem' }}>
             Exit Preview
           </button>
@@ -313,43 +360,35 @@ export default function StudentExam() {
 
       {/* Offline banner — reassures the student their work is saved locally */}
       {!online && !submitted && !preview && (
-        <div className={styles.offlineBar}>
-          ⚠️ You’re offline — keep working. Your answers are saved on this device and will submit once you reconnect.
+        <div className={styles.offlineBar} role="status">
+          <Icon.warning /> You’re offline — keep working. Your answers are saved on this device and will submit once you reconnect.
         </div>
       )}
 
-      {autosave.error && !submitted && <div className={styles.offlineBar} role="alert">⚠️ {autosave.error}</div>}
+      {autosave.error && !submitted && <div className={styles.offlineBar} role="alert"><Icon.warning /> {autosave.error}</div>}
 
       {/* Break overlay — teacher granted a pause (e.g. bathroom). Hides the
           exam, suppresses violations, and waits for the teacher to resume. */}
       {paused && !preview && (
-        <div className={styles.breakOverlay}>
-          <div className={styles.breakBox}>
-            <div className={styles.breakIcon}>⏸️</div>
-            <h2>Break — paused by your teacher</h2>
-            <p>Your exam is on hold. The questions are hidden until your teacher resumes you. The timer keeps running.</p>
-          </div>
-        </div>
+        <ExamOverlay className={styles.breakOverlay} boxClassName={styles.noticeBox} icon={<Icon.pause size={40} />} title="Break — paused by your teacher">
+          <p id="overlay-text">Your exam is on hold. The questions are hidden until your teacher resumes you. The timer keeps running.</p>
+        </ExamOverlay>
       )}
 
       {/* Away blocker overlay — shown when navigation=block and student left */}
       {awayBlocked && (
-        <div className={styles.awayOverlay}>
-          <div className={styles.awayBox}>
-            <div className={styles.awayIcon}>🚫</div>
-            <h2>You left the exam</h2>
-            <p>This has been recorded as a violation. Click the button below to return.</p>
-            <button className="btn-primary" onClick={() => { setAwayBlocked(false); requestFullscreen() }}>
-              Return to Exam
-            </button>
-          </div>
-        </div>
+        <ExamOverlay className={styles.awayOverlay} boxClassName={styles.noticeBox} icon={<span className={styles.awayIcon}><Icon.block size={40} /></span>} title="You left the exam">
+          <p id="overlay-text">This has been recorded as a violation. Click the button below to return.</p>
+          <button className="btn-primary" onClick={() => { setAwayBlocked(false); requestFullscreen() }}>
+            Return to Exam
+          </button>
+        </ExamOverlay>
       )}
 
-      {/* Warning toast */}
-      {warningMsg && (
-        <div className={styles.warningToast}>{warningMsg}</div>
-      )}
+      {/* Warning toast. The wrapper is always there so screen readers announce it. */}
+      <div role="alert">
+        {warningMsg && <div className={styles.warningToast} style={{ top: toastTop }}>{warningMsg}</div>}
+      </div>
 
       {/* Fullscreen nudge */}
       {!isFullscreen && !submitted && !preview && (
@@ -364,38 +403,38 @@ export default function StudentExam() {
       {/* Name watermark — deters screenshot/photo sharing */}
       {studentName && !preview && <div className={styles.nameWatermark} aria-hidden="true">{studentName}</div>}
 
-      <header className={styles.header}>
-        <div className={styles.examTitle}>{exam.title}</div>
+      <header ref={headerRef} className={styles.header} inert={covered}>
+        <h1 className={styles.examTitle}>{exam.title}</h1>
         <div className={styles.headerRight}>
-          <span className={styles.studentBadge}>👤 {studentName}</span>
+          <span className={styles.studentBadge}>{studentName}</span>
           <span className={styles.progress}>{answered}/{total} answered</span>
-          {autosave.status && <span className={styles.progress}>{SAVE_LABELS[autosave.status]}</span>}
+          {autosave.status && <span className={saveProblem ? styles.saveProblem : styles.progress}>{saveProblem && <><Icon.warning /> </>}{SAVE_LABELS[autosave.status]}</span>}
           {timeLeft !== null && (
-            <span className={`${styles.timer} ${timeLeft < 60 ? styles.timerRed : ''}`}>
-              ⏱ {formatTime(timeLeft)}
+            <span className={`${styles.timer} ${timeLeft < 60 ? styles.timerRed : ''}`} role="timer" aria-label="Time left">
+              {formatTime(timeLeft)}
             </span>
           )}
           {violations > 0 && (
-            <span className="badge badge-yellow">⚠️ {violations} violation{violations > 1 ? 's' : ''}</span>
+            <span className="badge badge-yellow"><Icon.warning size={12} /> {violations} violation{violations > 1 ? 's' : ''}</span>
           )}
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main className={styles.main} inert={covered}>
         {!preview && exam.settings?.log_keystrokes && (
-          <p className={styles.pasteNotice}>Keystroke logging is on. Your teacher can see every key you press during this exam.</p>
+          <p className={styles.notice}>Keystroke logging is on. Your teacher can see every key you press during this exam.</p>
         )}
         {!preview && exam.settings?.copy_paste !== 'off' && exam.questions.some(q => q.type === 'short_answer' || q.type === 'essay') && (
-          <p className={styles.pasteNotice}>Your teacher can review text you try to paste into an answer.</p>
+          <p className={styles.notice}>Your teacher can review text you try to paste into an answer.</p>
         )}
         {exam.questions.map((q, idx) => (
           <div key={q.id} className={`card ${styles.qCard}`}>
-            <p className={styles.qNum}>Question {idx + 1}</p>
-            <p className={styles.qText}>{q.text}</p>
+            <h2 className={styles.qNum} id={`q${idx}-number`}>Question {idx + 1}</h2>
+            <p className={styles.qText} id={`q${idx}-text`}>{q.text}</p>
             {q.image && <img src={q.image} alt="Question" className={styles.qImage} />}
             {q.pdf && (
               <div className={styles.pdfWrap}>
-                <div className={styles.pdfLabel}>📄 {q.pdf.name || 'Attached document'}</div>
+                <div className={styles.pdfLabel}>{q.pdf.name || 'Attached document'}</div>
                 <iframe
                   src={`${q.pdf.url}#toolbar=0&navpanes=0`}
                   title={q.pdf.name || 'Attached document'}
@@ -405,7 +444,7 @@ export default function StudentExam() {
             )}
 
             {q.type === 'multiple_choice' && (
-              <div className={styles.options}>
+              <div className={styles.options} role="radiogroup" aria-labelledby={`q${idx}-number q${idx}-text`}>
                 {q.options.map((opt, i) => (
                   <label key={i} className={`${styles.optLabel} ${answers[q.id] === i ? styles.selected : ''}`}>
                     <input type="radio" name={q.id} checked={answers[q.id] === i} onChange={() => setAnswer(q.id, i)} />
@@ -418,6 +457,7 @@ export default function StudentExam() {
             {q.type === 'short_answer' && (
               <input
                 data-answer-question-id={q.id}
+                aria-labelledby={`q${idx}-number q${idx}-text`}
                 value={answers[q.id] || ''}
                 onChange={e => setAnswer(q.id, e.target.value)}
                 placeholder="Your answer..."
@@ -429,6 +469,7 @@ export default function StudentExam() {
             {q.type === 'essay' && (
               <textarea
                 data-answer-question-id={q.id}
+                aria-labelledby={`q${idx}-number q${idx}-text`}
                 rows={6}
                 value={answers[q.id] || ''}
                 onChange={e => setAnswer(q.id, e.target.value)}
@@ -462,15 +503,24 @@ export default function StudentExam() {
               Exit Preview
             </button>
           ) : (
-            <button
-              className={`btn-primary ${styles.submitBtn}`}
-              onClick={submitExam}
-              disabled={submitting}
-            >
-              {submitting
-                ? (online ? 'Submitting…' : 'Waiting for connection — answers saved…')
-                : `Submit Exam (${answered}/${total} answered)`}
-            </button>
+            <>
+              {!submitting && (
+                <p className={styles.submitNote}>
+                  {unanswered.length > 0 && <strong>{unansweredText(unanswered)}</strong>}
+                  You can’t change your answers after you submit.
+                </p>
+              )}
+              <p className={styles.submitNote} role="status">
+                {submitting && !online && 'Waiting for connection — answers saved…'}
+              </p>
+              <button
+                className={`btn-primary ${styles.submitBtn}`}
+                onClick={() => { timeRanOut.current = false; submitExam() }}
+                disabled={submitting}
+              >
+                {submitting ? 'Submitting…' : 'Submit Exam'}
+              </button>
+            </>
           )}
         </div>
       </main>

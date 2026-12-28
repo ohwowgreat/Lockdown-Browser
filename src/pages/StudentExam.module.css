@@ -6,16 +6,17 @@
 
 .warningToast {
   position: fixed;
-  top: 1rem;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--warning);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  background: var(--warning-text);
   color: white;
   padding: 0.75rem 1.5rem;
   border-radius: var(--radius);
   font-weight: 600;
-  font-size: 0.9rem;
-  z-index: 999;
+  font-size: 1rem;
+  z-index: 1050;   /* over the away overlay, under the break overlay */
   box-shadow: 0 4px 12px rgba(0,0,0,0.15);
   animation: slideDown 0.2s ease;
 }
@@ -32,7 +33,7 @@
   font-size: 0.875rem;
   display: flex;
   align-items: center;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .offlineBar {
@@ -91,14 +92,16 @@
   color: var(--muted);
 }
 
+.saveProblem {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--danger-text);
+}
+.saveProblem svg, .offlineBar svg { vertical-align: -0.15em; }
+
 .studentBadge {
   font-size: 0.875rem;
   font-weight: 600;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.25rem 0.75rem;
 }
 
 /* Faint full-page watermark of the student's name. Sits behind content and
@@ -128,7 +131,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.timerRed { color: var(--danger); }
+.timerRed { color: var(--danger-text); }
 
 .main {
   max-width: 720px;
@@ -138,10 +141,14 @@
   z-index: 1;
 }
 
-.pasteNotice {
+/* What the teacher can see. Students should not be able to miss it. */
+.notice {
   margin: 0 0 1rem;
-  color: var(--muted);
-  font-size: 0.875rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.9375rem;
 }
 
 .qCard {
@@ -149,10 +156,8 @@
 }
 
 .qNum {
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--accent);
   margin-bottom: 0.375rem;
 }
@@ -180,6 +185,9 @@
   cursor: pointer;
   transition: border-color 0.1s, background 0.1s;
   font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--text);
+  margin: 0;
   user-select: none;
 }
 
@@ -210,10 +218,11 @@
   justify-content: center;
 }
 
-.awayBox {
+.noticeBox {
   background: var(--surface);
   border-radius: 16px;
   padding: 3rem;
+  margin: 1rem;
   text-align: center;
   max-width: 420px;
   display: flex;
@@ -221,11 +230,13 @@
   align-items: center;
   gap: 1rem;
 }
+/* Focus is moved here by script, and the box itself is the cue. */
+.noticeBox:focus-visible { outline: none; }
+.noticeBox h2 { font-size: 1.5rem; font-weight: 800; line-height: 1.25; }
+.noticeBox p { line-height: 1.5; }
+.noticeBox button { padding: 0.75rem 2rem; font-size: 1rem; margin-top: 0.5rem; }
 
-.awayIcon { font-size: 3rem; }
-.awayBox h2 { font-size: 1.5rem; font-weight: 800; }
-.awayBox p { color: var(--muted); line-height: 1.5; }
-.awayBox button { padding: 0.75rem 2rem; font-size: 1rem; margin-top: 0.5rem; }
+.awayIcon { display: flex; color: var(--danger-text); }
 
 /* Break overlay — fully opaque so the exam content is not readable on a break */
 .breakOverlay {
@@ -237,22 +248,6 @@
   align-items: center;
   justify-content: center;
 }
-
-.breakBox {
-  background: var(--surface);
-  border-radius: 16px;
-  padding: 3rem;
-  text-align: center;
-  max-width: 420px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-}
-
-.breakIcon { font-size: 3rem; }
-.breakBox h2 { font-size: 1.5rem; font-weight: 800; }
-.breakBox p { color: var(--muted); line-height: 1.5; }
 
 .qImage {
   max-width: 100%;
@@ -295,21 +290,27 @@
   flex-wrap: wrap;
 }
 
-.drawingSaved { font-size: 0.75rem; color: var(--success); font-weight: 600; }
+.drawingSaved { font-size: 0.75rem; color: var(--success-text); font-weight: 600; }
 
 .submitError {
   margin-top: 1.5rem;
   padding: 0.75rem 1rem;
   background: var(--danger-light);
-  color: var(--danger);
+  color: var(--danger-text);
   border-radius: var(--radius);
 }
 
 .submitRow {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
   padding: 2rem 0 3rem;
 }
+
+.submitNote:empty { display: none; }
+.submitNote { margin-bottom: 1rem; }
+.submitNote strong { display: block; }
 
 .submitBtn {
   padding: 0.875rem 2.5rem;

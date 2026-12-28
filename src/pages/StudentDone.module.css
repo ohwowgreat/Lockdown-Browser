@@ -20,8 +20,8 @@
   box-shadow: var(--shadow);
 }
 
-.icon { font-size: 3rem; }
+.icon { display: flex; color: var(--success-text); }
 
 .card h1 { font-size: 1.5rem; font-weight: 800; }
 
-.card p { color: var(--muted); font-size: 0.9375rem; line-height: 1.5; }
+.card p { font-size: 0.9375rem; line-height: 1.5; }

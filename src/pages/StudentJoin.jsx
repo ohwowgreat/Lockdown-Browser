@@ -79,8 +79,9 @@ export default function StudentJoin() {
         <p className={styles.sub}>Enter the code your teacher gave you</p>
 
         <div className={styles.field}>
-          <label>Your Name</label>
+          <label htmlFor="join-name">Your Name</label>
           <input
+            id="join-name"
             value={name}
             onChange={e => setName(e.target.value)}
             placeholder="First and Last Name"
@@ -89,8 +90,10 @@ export default function StudentJoin() {
         </div>
 
         <div className={styles.field}>
-          <label>Exam Code</label>
+          <label htmlFor="join-code">Exam Code</label>
           <input
+            id="join-code"
+            autoComplete="off"
             value={code}
             onChange={e => setCode(e.target.value.toUpperCase())}
             placeholder="e.g. AB3X7K"
@@ -100,15 +103,15 @@ export default function StudentJoin() {
           />
         </div>
 
-        {error && <p className={styles.error}>{error}</p>}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+
+        <p className={styles.rules}>
+          Once you start, the exam will go fullscreen. Switching tabs or windows will be flagged as a violation.
+        </p>
 
         <button className={`btn-primary ${styles.joinBtn}`} onClick={join} disabled={loading}>
           {loading ? 'Joining...' : 'Join Exam →'}
         </button>
-
-        <p className={styles.warning}>
-          Once you start, the exam will go fullscreen. Switching tabs or windows will be flagged as a violation.
-        </p>
       </div>
     </div>
   )
